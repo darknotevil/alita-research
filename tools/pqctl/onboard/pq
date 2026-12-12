@@ -1,0 +1,5 @@
+#!/system/bin/sh
+# Generic MtkTvConfig CLI wrapper. Usage: pq <g_config_id> [intValue]   (needs adb root or uid=system)
+CLASSPATH=/system/framework/mitvmiddlewareimpl.jar:/system/framework/mitvmiddleware.jar:/system/framework/MitvAPIImpl.jar:/data/local/tmp/pq.dex \
+LD_LIBRARY_PATH=/vendor/lib:/system/lib \
+app_process /data/local/tmp pq.Main "$@"

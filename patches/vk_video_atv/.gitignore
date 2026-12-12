@@ -1,0 +1,11 @@
+/build/
+/apk/
+/work/
+/keys/
+*.apk
+*.idsig
+*.keystore
+*.jks
+*.dex
+*.smali
+*.log

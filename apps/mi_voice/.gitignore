@@ -1,0 +1,22 @@
+# build outputs
+build/
+*.apk
+*.dex
+*.o
+*.class
+# signing
+*.keystore
+# large binaries / vendored device libs & models (not for VCS)
+*.so
+sysroot/
+devglibc/
+re/
+*.pcm
+*.wav
+rumodel/
+vosk-model-*/
+# beclear_helper host/cross-built probes
+beclear_probe
+probe2
+
+/FORUM_POST.md

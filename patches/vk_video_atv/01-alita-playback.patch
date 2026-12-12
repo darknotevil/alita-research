@@ -1,0 +1,610 @@
+diff --git a/src/vkfix/SpsFix.java b/src/vkfix/SpsFix.java
+new file mode 100644
+--- /dev/null
++++ b/src/vkfix/SpsFix.java
+@@ -0,0 +1,358 @@
++package vkfix;
++
++/**
++ * Rewrites the VUI timing of H.264 SPS NAL units inside an Annex-B buffer.
++ *
++ * <p>VK Video streams declare {@code num_units_in_tick=1 / time_scale=2000000} —
++ * a 1 000 000 fps VUI frame rate. {@code OMX.MS.AVC.Decoder} on the MStar/MediaTek
++ * M7642 rejects that with {@code ERROR(0x90000008)} about 150 ms after
++ * {@code configure()}. The break point measured on the device sits between
++ * 100 000 and 120 000 fps, so any frame rate above {@link #MAX_FPS} is rewritten
++ * to a combination that was field-verified to decode in hardware up to 1080p.
++ *
++ * <p>Deliberately free of Android imports so it can be unit-tested on the host.
++ */
++public final class SpsFix {
++
++    /** VUI frame rates above this are treated as decoder-hostile. */
++    private static final long MAX_FPS = 1000L;
++
++    private static final int NEW_NUM_UNITS_IN_TICK = 1;
++    private static final int NEW_TIME_SCALE = 50; // -> 25 fps
++
++    /** Number of SPS NAL units rewritten so far; diagnostics only. */
++    public static int patchCount;
++    /** Description of the most recent rewrite; diagnostics only. */
++    public static String lastPatch;
++
++    private SpsFix() {
++    }
++
++    /**
++     * @return a rewritten copy of {@code data}, or {@code null} if it holds no SPS
++     *         that needs fixing (in which case the caller must not touch the buffer)
++     */
++    public static byte[] rewriteAnnexB(byte[] data) {
++        int sc = findStartCode(data, 0);
++        if (sc < 0) {
++            return null;
++        }
++        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(data.length + 16);
++        out.write(data, 0, sc);
++        boolean changed = false;
++        while (sc >= 0) {
++            int scLen = data[sc + 2] == 1 ? 3 : 4;
++            int payload = sc + scLen;
++            int next = findStartCode(data, payload);
++            int end = next < 0 ? data.length : next;
++            out.write(data, sc, scLen);
++            byte[] fixed = null;
++            if (end > payload && (data[payload] & 0x1f) == 7) {
++                byte[] nal = new byte[end - payload];
++                System.arraycopy(data, payload, nal, 0, nal.length);
++                fixed = patchSps(nal);
++            }
++            if (fixed != null) {
++                out.write(fixed, 0, fixed.length);
++                changed = true;
++            } else {
++                out.write(data, payload, end - payload);
++            }
++            sc = next;
++        }
++        return changed ? out.toByteArray() : null;
++    }
++
++    /** True if the range holds a start code followed by a NAL of type 7. Allocation-free. */
++    public static boolean looksLikeSps(byte[] data, int offset, int length) {
++        int end = offset + length;
++        for (int i = offset; i + 4 < end; i++) {
++            if (data[i] != 0 || data[i + 1] != 0) {
++                continue;
++            }
++            int j;
++            if (data[i + 2] == 1) {
++                j = i + 3;
++            } else if (data[i + 2] == 0 && data[i + 3] == 1) {
++                j = i + 4;
++            } else {
++                continue;
++            }
++            if (j < end && (data[j] & 0x1f) == 7) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Compact list of the NAL types in an Annex-B range. Diagnostics only. */
++    public static String nalSummary(byte[] data, int offset, int length) {
++        StringBuilder sb = new StringBuilder("[");
++        int end = offset + length;
++        int shown = 0;
++        for (int i = offset; i + 4 < end && shown < 12; i++) {
++            if (data[i] != 0 || data[i + 1] != 0) {
++                continue;
++            }
++            int j;
++            if (data[i + 2] == 1) {
++                j = i + 3;
++            } else if (data[i + 2] == 0 && data[i + 3] == 1) {
++                j = i + 4;
++            } else {
++                continue;
++            }
++            if (shown++ > 0) {
++                sb.append(',');
++            }
++            sb.append(data[j] & 0x1f);
++            i = j;
++        }
++        return sb.append(']').toString();
++    }
++
++    /** @return the rewritten NAL (header included), or {@code null} if nothing had to change */
++    private static byte[] patchSps(byte[] nal) {
++        if (nal.length < 4) {
++            return null;
++        }
++        byte[] rbsp = unescape(nal, 1);
++        int bitPos = timingBitPos(rbsp);
++        if (bitPos < 0 || bitPos + 64 > rbsp.length * 8) {
++            return null;
++        }
++        long numUnits = readU32(rbsp, bitPos);
++        long timeScale = readU32(rbsp, bitPos + 32);
++        if (numUnits == 0) {
++            return null;
++        }
++        long fps = timeScale / (2 * numUnits);
++        if (fps <= MAX_FPS) {
++            return null;
++        }
++        writeU32(rbsp, bitPos, NEW_NUM_UNITS_IN_TICK);
++        writeU32(rbsp, bitPos + 32, NEW_TIME_SCALE);
++        byte[] escaped = escape(rbsp);
++        byte[] out = new byte[escaped.length + 1];
++        out[0] = nal[0];
++        System.arraycopy(escaped, 0, out, 1, escaped.length);
++        patchCount++;
++        lastPatch = numUnits + "/" + timeScale + " (" + fps + " fps) -> "
++                + NEW_NUM_UNITS_IN_TICK + "/" + NEW_TIME_SCALE
++                + ", nal " + nal.length + " -> " + out.length + " bytes";
++        return out;
++    }
++
++    private static int findStartCode(byte[] d, int from) {
++        for (int i = from; i + 3 <= d.length; i++) {
++            if (d[i] == 0 && d[i + 1] == 0) {
++                if (d[i + 2] == 1) {
++                    return i;
++                }
++                if (i + 3 < d.length && d[i + 2] == 0 && d[i + 3] == 1) {
++                    return i;
++                }
++            }
++        }
++        return -1;
++    }
++
++    /** Strips emulation prevention bytes from {@code nal[from..]}. */
++    private static byte[] unescape(byte[] nal, int from) {
++        byte[] tmp = new byte[nal.length - from];
++        int o = 0;
++        int zeros = 0;
++        for (int i = from; i < nal.length; i++) {
++            byte c = nal[i];
++            if (zeros == 2 && c == 3) {
++                zeros = 0;
++                continue;
++            }
++            tmp[o++] = c;
++            zeros = c == 0 ? zeros + 1 : 0;
++        }
++        byte[] rbsp = new byte[o];
++        System.arraycopy(tmp, 0, rbsp, 0, o);
++        return rbsp;
++    }
++
++    /** Re-inserts emulation prevention bytes. The result may be longer than the input. */
++    private static byte[] escape(byte[] rbsp) {
++        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(rbsp.length + 8);
++        int zeros = 0;
++        for (int i = 0; i < rbsp.length; i++) {
++            byte c = rbsp[i];
++            if (zeros == 2 && (c & 0xff) <= 3) {
++                out.write(3);
++                zeros = 0;
++            }
++            out.write(c);
++            zeros = c == 0 ? zeros + 1 : 0;
++        }
++        return out.toByteArray();
++    }
++
++    /**
++     * Parses the SPS up to the VUI timing block.
++     *
++     * @return the bit offset of {@code num_units_in_tick}, or -1 when the SPS carries
++     *         no VUI timing info
++     */
++    private static int timingBitPos(byte[] rbsp) {
++        Bits b = new Bits(rbsp);
++        int profileIdc = (int) b.u(8);
++        b.u(8); // constraint_set flags + reserved_zero_2bits
++        b.u(8); // level_idc
++        b.ue(); // seq_parameter_set_id
++        if (profileIdc == 100 || profileIdc == 110 || profileIdc == 122 || profileIdc == 244
++                || profileIdc == 44 || profileIdc == 83 || profileIdc == 86 || profileIdc == 118
++                || profileIdc == 128 || profileIdc == 138 || profileIdc == 139
++                || profileIdc == 134 || profileIdc == 135) {
++            int chromaFormatIdc = b.ue();
++            if (chromaFormatIdc == 3) {
++                b.u1(); // separate_colour_plane_flag
++            }
++            b.ue(); // bit_depth_luma_minus8
++            b.ue(); // bit_depth_chroma_minus8
++            b.u1(); // qpprime_y_zero_transform_bypass_flag
++            if (b.u1() == 1) { // seq_scaling_matrix_present_flag
++                int lists = chromaFormatIdc != 3 ? 8 : 12;
++                for (int i = 0; i < lists; i++) {
++                    if (b.u1() == 1) {
++                        skipScalingList(b, i < 6 ? 16 : 64);
++                    }
++                }
++            }
++        }
++        b.ue(); // log2_max_frame_num_minus4
++        int pocType = b.ue();
++        if (pocType == 0) {
++            b.ue(); // log2_max_pic_order_cnt_lsb_minus4
++        } else if (pocType == 1) {
++            b.u1(); // delta_pic_order_always_zero_flag
++            b.se(); // offset_for_non_ref_pic
++            b.se(); // offset_for_top_to_bottom_field
++            int cycle = b.ue();
++            for (int i = 0; i < cycle; i++) {
++                b.se(); // offset_for_ref_frame[i]
++            }
++        }
++        b.ue(); // max_num_ref_frames
++        b.u1(); // gaps_in_frame_num_value_allowed_flag
++        b.ue(); // pic_width_in_mbs_minus1
++        b.ue(); // pic_height_in_map_units_minus1
++        if (b.u1() == 0) { // frame_mbs_only_flag
++            b.u1(); // mb_adaptive_frame_field_flag
++        }
++        b.u1(); // direct_8x8_inference_flag
++        if (b.u1() == 1) { // frame_cropping_flag
++            b.ue();
++            b.ue();
++            b.ue();
++            b.ue();
++        }
++        if (b.u1() == 0) { // vui_parameters_present_flag
++            return -1;
++        }
++        if (b.u1() == 1) { // aspect_ratio_info_present_flag
++            if (b.u(8) == 255) { // Extended_SAR
++                b.u(16);
++                b.u(16);
++            }
++        }
++        if (b.u1() == 1) { // overscan_info_present_flag
++            b.u1();
++        }
++        if (b.u1() == 1) { // video_signal_type_present_flag
++            b.u(3); // video_format
++            b.u1(); // video_full_range_flag
++            if (b.u1() == 1) { // colour_description_present_flag
++                b.u(8);
++                b.u(8);
++                b.u(8);
++            }
++        }
++        if (b.u1() == 1) { // chroma_loc_info_present_flag
++            b.ue();
++            b.ue();
++        }
++        if (b.u1() == 0) { // timing_info_present_flag
++            return -1;
++        }
++        return b.pos;
++    }
++
++    private static void skipScalingList(Bits b, int size) {
++        int last = 8;
++        int next = 8;
++        for (int i = 0; i < size; i++) {
++            if (next != 0) {
++                next = (last + b.se() + 256) % 256;
++            }
++            last = next == 0 ? last : next;
++        }
++    }
++
++    private static long readU32(byte[] d, int bitPos) {
++        long v = 0;
++        for (int i = 0; i < 32; i++) {
++            int p = bitPos + i;
++            v = (v << 1) | ((d[p >> 3] >> (7 - (p & 7))) & 1);
++        }
++        return v;
++    }
++
++    private static void writeU32(byte[] d, int bitPos, long value) {
++        for (int i = 0; i < 32; i++) {
++            int p = bitPos + i;
++            int mask = 1 << (7 - (p & 7));
++            if (((value >> (31 - i)) & 1) != 0) {
++                d[p >> 3] = (byte) (d[p >> 3] | mask);
++            } else {
++                d[p >> 3] = (byte) (d[p >> 3] & ~mask);
++            }
++        }
++    }
++
++    /** Minimal RBSP bit reader. Throws once it runs past the end, which the hook catches. */
++    private static final class Bits {
++        private final byte[] d;
++        private int pos;
++
++        Bits(byte[] d) {
++            this.d = d;
++        }
++
++        int u1() {
++            if (pos >= d.length * 8) {
++                throw new IllegalArgumentException("SPS truncated");
++            }
++            int bit = (d[pos >> 3] >> (7 - (pos & 7))) & 1;
++            pos++;
++            return bit;
++        }
++
++        long u(int n) {
++            long v = 0;
++            for (int i = 0; i < n; i++) {
++                v = (v << 1) | u1();
++            }
++            return v;
++        }
++
++        int ue() {
++            int zeros = 0;
++            while (u1() == 0) {
++                if (++zeros > 31) {
++                    throw new IllegalArgumentException("bad ue(v)");
++                }
++            }
++            return zeros == 0 ? 0 : (int) ((1L << zeros) - 1 + u(zeros));
++        }
++
++        int se() {
++            int k = ue();
++            return (k & 1) == 0 ? -(k / 2) : (k + 1) / 2;
++        }
++    }
++}
+diff --git a/src/vkfix/SpsFixHook.java b/src/vkfix/SpsFixHook.java
+new file mode 100644
+--- /dev/null
++++ b/src/vkfix/SpsFixHook.java
+@@ -0,0 +1,170 @@
++package vkfix;
++
++import android.media.MediaCodec;
++import android.media.MediaCrypto;
++import android.media.MediaFormat;
++import android.util.Log;
++import android.view.Surface;
++
++import java.nio.ByteBuffer;
++
++/**
++ * Drop-in replacement for {@code MediaCodec.queueInputBuffer}, injected into the
++ * media3 codec adapters so that in-band SPS NAL units are fixed up before the
++ * MStar AVC decoder sees them. See {@link SpsFix} for the why.
++ *
++ * <p>Inspect a bounded prefix because some adapters queue frames without flags.
++ */
++public final class SpsFixHook {
++
++    private static final String TAG = "VkSpsFix";
++
++    /**
++     * How much of a sample is searched for an SPS. media3 queues every sample with
++     * flags=0 — {@code BUFFER_FLAG_KEY_FRAME} is an output-side flag — so the buffer
++     * type cannot be used to pre-filter. An in-band SPS always sits at the front of
++     * its sample though (at most behind an AUD or SEI), so a short head scan keeps
++     * the per-frame cost flat instead of walking whole 1080p key frames.
++     */
++    private static final int HEAD_SCAN = 512;
++
++    /**
++     * Traces the first {@link #TRACE_CALLS} buffers of each codec instance. Debug aid
++     * only: the single-slot codec cache below thrashes whenever audio and video buffers
++     * interleave, so this logs almost every buffer. Never ship it enabled.
++     */
++    private static final boolean TRACE = false;
++    private static final int TRACE_CALLS = 8;
++
++    private static Object tracedCodec;
++    private static int calls;
++
++    private SpsFixHook() {
++    }
++
++    /**
++     * Drop-in replacement for {@code MediaCodec.configure}: fixes the SPS in the
++     * codec-specific data, which is what the decoder sees before the first input
++     * buffer ever arrives.
++     */
++    public static void configure(MediaCodec codec, MediaFormat format, Surface surface,
++                                 MediaCrypto crypto, int flags) {
++        try {
++            patchCsd(format);
++        } catch (Throwable t) {
++            Log.w(TAG, "csd left untouched", t);
++        }
++        codec.configure(format, surface, crypto, flags);
++    }
++
++    private static void patchCsd(MediaFormat format) {
++        if (format == null) {
++            return;
++        }
++        for (int i = 0; i < 2; i++) {
++            String key = "csd-" + i;
++            if (!format.containsKey(key)) {
++                continue;
++            }
++            ByteBuffer bb = format.getByteBuffer(key);
++            if (bb == null || bb.remaining() <= 0) {
++                continue;
++            }
++            byte[] csd = new byte[bb.remaining()];
++            bb.duplicate().get(csd);
++            byte[] fixed = SpsFix.rewriteAnnexB(csd);
++            Log.i(TAG, "configure " + key + " " + csd.length + "B nals="
++                    + SpsFix.nalSummary(csd, 0, csd.length)
++                    + (fixed == null ? " -> unchanged" : " -> patched: " + SpsFix.lastPatch));
++            if (fixed != null) {
++                format.setByteBuffer(key, ByteBuffer.wrap(fixed));
++            }
++        }
++    }
++
++    public static void queue(MediaCodec codec, int index, int offset, int size,
++                             long presentationTimeUs, int flags) {
++        if (TRACE && codec != tracedCodec) {
++            tracedCodec = codec;
++            calls = 0;
++        }
++        if (TRACE && calls < TRACE_CALLS) {
++            try {
++                trace(codec, index, offset, size, flags);
++            } catch (Throwable ignored) {
++                // tracing must never affect playback
++            }
++        }
++        if (size > 0) {
++            try {
++                int rewritten = rewrite(codec.getInputBuffer(index), offset, size);
++                if (rewritten > 0) {
++                    size = rewritten;
++                }
++            } catch (Throwable t) {
++                Log.w(TAG, "buffer left untouched", t);
++            }
++        }
++        codec.queueInputBuffer(index, offset, size, presentationTimeUs, flags);
++    }
++
++    private static void trace(MediaCodec codec, int index, int offset, int size, int flags) {
++        calls++;
++        String nals = "?";
++        try {
++            ByteBuffer b = codec.getInputBuffer(index);
++            if (b != null && size > 0 && size <= b.capacity() - offset) {
++                int n = Math.min(size, 512);
++                byte[] head = new byte[n];
++                ByteBuffer d = b.duplicate();
++                d.limit(b.capacity());
++                d.position(offset);
++                d.get(head);
++                nals = SpsFix.nalSummary(head, 0, n) + " cap=" + b.capacity();
++            }
++        } catch (Throwable t) {
++            nals = "unreadable: " + t;
++        }
++        Log.i(TAG, "call#" + calls + " codec=" + codec.getName() + " idx=" + index
++                + " off=" + offset + " size=" + size + " flags=0x" + Integer.toHexString(flags)
++                + " nals=" + nals);
++    }
++
++    /** @return the new sample size, or 0 to keep the buffer unchanged */
++    private static int rewrite(ByteBuffer buffer, int offset, int size) {
++        if (buffer == null || offset < 0 || size > buffer.capacity() - offset) {
++            return 0;
++        }
++        ByteBuffer in = buffer.duplicate();
++        in.limit(buffer.capacity());
++        in.position(offset);
++
++        byte[] head = new byte[Math.min(size, HEAD_SCAN)];
++        in.duplicate().get(head);
++        if (!SpsFix.looksLikeSps(head, 0, head.length)) {
++            return 0;
++        }
++
++        byte[] src = new byte[size];
++        in.get(src);
++        byte[] out = SpsFix.rewriteAnnexB(src);
++        if (out == null) {
++            return 0;
++        }
++        if (out.length > buffer.capacity() - offset) {
++            Log.w(TAG, "no room for patched SPS: " + out.length + " > "
++                    + (buffer.capacity() - offset));
++            return 0;
++        }
++        ByteBuffer target = buffer.duplicate();
++        target.limit(buffer.capacity());
++        target.position(offset);
++        target.put(out);
++
++        int count = SpsFix.patchCount;
++        if (count <= 3 || count % 200 == 0) {
++            Log.i(TAG, "SPS VUI " + SpsFix.lastPatch + ", hits=" + count);
++        }
++        return out.length;
++    }
++}
+diff --git a/src-test/HostTest.java b/src-test/HostTest.java
+new file mode 100644
+--- /dev/null
++++ b/src-test/HostTest.java
+@@ -0,0 +1,23 @@
++import java.nio.file.Files;
++import java.nio.file.Paths;
++
++import vkfix.SpsFix;
++
++/** Host-side driver: patches an Annex-B elementary stream with the shipped logic. */
++public final class HostTest {
++
++    public static void main(String[] args) throws Exception {
++        byte[] in = Files.readAllBytes(Paths.get(args[0]));
++        System.out.println("in       : " + in.length + " bytes"
++                + ", looksLikeSps=" + SpsFix.looksLikeSps(in, 0, in.length));
++        byte[] out = SpsFix.rewriteAnnexB(in);
++        if (out == null) {
++            System.out.println("result   : unchanged (no hostile SPS)");
++            return;
++        }
++        System.out.println("patched  : " + SpsFix.patchCount + " SPS, " + SpsFix.lastPatch);
++        System.out.println("out      : " + out.length + " bytes (delta "
++                + (out.length - in.length) + ")");
++        Files.write(Paths.get(args[1]), out);
++    }
++}
+diff --git a/codec.sh b/codec.sh
+new file mode 100644
+--- /dev/null
++++ b/codec.sh
+@@ -0,0 +1,39 @@
++# Every MediaCodec.queueInputBuffer call on the playback path. The transformer
++# and the ru.ok.* live-streaming decoders are deliberately left alone.
++SITES=(
++  "f6/q.smali"                                     # SynchronousMediaCodecAdapter
++  "f6/f\$a.smali"                                  # AsynchronousMediaCodecBufferEnqueuer
++  "androidx/media3/exoplayer/mediacodec/f.smali"   # second, unobfuscated media3 copy
++)
++
++# MediaCodec.configure sites: the csd is what the decoder parses before the
++# first input buffer arrives, so it needs the same treatment.
++CONFIGURE_SITES=(
++  "androidx/media3/exoplayer/mediacodec/f\$a.smali"
++  "androidx/media3/exoplayer/mediacodec/a.smali"
++)
++
++echo "==> redirect the call sites"
++for site in "${SITES[@]}"; do
++  f="app_smali/$site"
++  [ -f "$f" ] || { echo "MISSING: $f"; exit 1; }
++  before=$(grep -c 'Landroid/media/MediaCodec;->queueInputBuffer(IIIJI)V' "$f")
++  sed -i -E \
++    's#invoke-virtual/range (.*), Landroid/media/MediaCodec;->queueInputBuffer\(IIIJI\)V#invoke-static/range \1, Lvkfix/SpsFixHook;->queue(Landroid/media/MediaCodec;IIIJI)V#' \
++    "$f"
++  after=$(grep -c 'Lvkfix/SpsFixHook;->queue' "$f")
++  echo "    $site: $before queueInputBuffer -> $after redirected"
++  [ "$before" = "$after" ] || { echo "redirect failed"; exit 1; }
++done
++
++for site in "${CONFIGURE_SITES[@]}"; do
++  f="app_smali/$site"
++  [ -f "$f" ] || { echo "MISSING: $f"; exit 1; }
++  before=$(grep -c 'Landroid/media/MediaCodec;->configure(' "$f")
++  sed -i -E \
++    's#invoke-virtual (.*), Landroid/media/MediaCodec;->configure\(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I\)V#invoke-static \1, Lvkfix/SpsFixHook;->configure(Landroid/media/MediaCodec;Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V#' \
++    "$f"
++  after=$(grep -c 'Lvkfix/SpsFixHook;->configure' "$f")
++  echo "    $site: $before configure -> $after redirected"
++  [ "$before" = "$after" ] || { echo "redirect failed"; exit 1; }
++done

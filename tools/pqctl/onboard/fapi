@@ -1,0 +1,5 @@
+#!/system/bin/sh
+# Factory display HIDL wrapper. Usage: fapi <attrType> [value]  (MtkTvFApiDisplayWrapper.set/getPictureParam; needs root)
+CLASSPATH=/system/framework/mitvmiddlewareimpl.jar:/system/framework/mitvmiddleware.jar:/system/framework/MitvAPIImpl.jar:/data/local/tmp/fapi.dex \
+LD_LIBRARY_PATH=/vendor/lib:/system/lib \
+app_process /data/local/tmp fapi.Main "$@"

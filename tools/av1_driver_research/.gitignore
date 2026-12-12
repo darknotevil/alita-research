@@ -1,0 +1,6 @@
+/build/
+/out/
+/inputs/
+/tmp/
+__pycache__/
+/work/

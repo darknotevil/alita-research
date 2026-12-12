@@ -1,0 +1,9 @@
+/build/
+/out/
+/inputs/
+/tmp/
+__pycache__/
+*.mp4
+*.ivf
+*.obu
+*.dex

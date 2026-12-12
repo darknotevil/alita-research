@@ -1,0 +1,246 @@
+diff --git a/src/vkfix/PlayerHolder.java b/src/vkfix/PlayerHolder.java
+--- a/src/vkfix/PlayerHolder.java
++++ b/src/vkfix/PlayerHolder.java
+@@ -4,9 +4,12 @@
+ import android.os.Looper;
+ import android.util.Log;
++import android.util.Size;
+ 
+ import java.lang.ref.WeakReference;
++import java.lang.reflect.Field;
+ import java.lang.reflect.Method;
+-
+-/** Remote speed controls for the active VK player. */
++import java.util.List;
++
++/** Remote speed controls and automatic initial track selection. */
+ public final class PlayerHolder {
+ 
+@@ -19,4 +22,15 @@
+     /** {@code OneVideoExoPlayer.getPlaybackSpeeds()} -> the menu's own float[]. */
+     private static final String M_GET_SPEEDS = "Z";
++    /** {@code OneVideoExoPlayer.getVideoTracks()} -> List&lt;VideoTrack&gt;. */
++    private static final String M_GET_VIDEO_TRACKS = "F";
++    /** {@code OneVideoExoPlayer.selectVideoTrack(VideoTrack)}. */
++    private static final String M_SELECT_VIDEO_TRACK = "s";
++    /** {@code OneVideoExoPlayer.getSelectedVideoTrack()} -> VideoTrack. */
++    private static final String M_GET_SELECTED_TRACK = "J";
++    /** {@code Track.b} — the {@code VideoFormat} of a track. */
++    private static final String F_TRACK_FORMAT = "b";
++    /** {@code VideoFormat.c()} -> {@link Size}. */
++    private static final String M_FORMAT_SIZE = "c";
++
+     /**
+      * Fallback steps, used only if {@code getPlaybackSpeeds()} cannot be reached.
+@@ -32,5 +46,5 @@
+     };
+ 
+-    private static final long SPEED_POLL_MS = 2000L;
++    private static final long QUALITY_POLL_MS = 2000L;
+ 
+     private static WeakReference<Object> player = new WeakReference<>(null);
+@@ -38,5 +52,9 @@
+     private static float remembered = 1.0f;
+     private static boolean restorePending;
+-    private static boolean speedPumpRunning;
++    private static boolean qualityPumpRunning;
++    private static long lastForcedScore = -1;
++
++    /** Set false to leave VK's adaptive track selection alone. */
++    static boolean pinMaxQuality = true;
+ 
+     private PlayerHolder() {
+@@ -51,5 +69,6 @@
+             // videos" wording promises anyway.
+             restorePending = remembered != 1.0f;
+-            startSpeedPump();
++            lastForcedScore = -1;
++            startQualityPump();
+         } catch (Throwable t) {
+             Log.w(TAG, "attach failed", t);
+@@ -150,11 +169,11 @@
+     }
+ 
+-    // ---------------------------------------------------------------- speed
+-
+-    private static void startSpeedPump() {
+-        if (speedPumpRunning) {
+-            return;
+-        }
+-        speedPumpRunning = true;
++    // ---------------------------------------------------------------- quality
++
++    private static void startQualityPump() {
++        if (qualityPumpRunning) {
++            return;
++        }
++        qualityPumpRunning = true;
+         final Handler handler = new Handler(Looper.getMainLooper());
+         handler.post(new Runnable() {
+@@ -162,9 +181,17 @@
+             public void run() {
+                 if (player.get() == null) {
+-                    speedPumpRunning = false;
++                    qualityPumpRunning = false;
++                    lastForcedScore = -1;
+                     return;
+                 }
+                 restoreSpeed();
+-                handler.postDelayed(this, SPEED_POLL_MS);
++                if (pinMaxQuality) {
++                    try {
++                        forceMaxQuality();
++                    } catch (Throwable t) {
++                        Log.w(TAG, "quality pin failed", t);
++                    }
++                }
++                handler.postDelayed(this, QUALITY_POLL_MS);
+             }
+         });
+@@ -189,4 +216,118 @@
+         }
+     }
++
++    /** Selects the highest-resolution video track if something else is active. */
++    static void forceMaxQuality() {
++        Object p = player.get();
++        if (p == null) {
++            return;
++        }
++        Method getTracks = method(p.getClass(), M_GET_VIDEO_TRACKS);
++        if (getTracks == null) {
++            return;
++        }
++        getTracks.setAccessible(true);
++        Object raw;
++        try {
++            raw = getTracks.invoke(p);
++        } catch (Throwable t) {
++            return; // player not ready yet
++        }
++        if (!(raw instanceof List) || ((List<?>) raw).isEmpty()) {
++            return;
++        }
++        List<?> tracks = (List<?>) raw;
++
++        Object best = null;
++        long bestScore = -1;
++        Size bestSize = null;
++        for (Object track : tracks) {
++            Size s = sizeOf(track);
++            long score = score(s);
++            if (score > bestScore) {
++                bestScore = score;
++                best = track;
++                bestSize = s;
++            }
++        }
++        if (best == null || bestScore <= 0 || bestScore == lastForcedScore) {
++            return;
++        }
++
++        Method getSelected = method(p.getClass(), M_GET_SELECTED_TRACK);
++        if (getSelected != null) {
++            try {
++                getSelected.setAccessible(true);
++                Object current = getSelected.invoke(p);
++                if (current != null && score(sizeOf(current)) == bestScore) {
++                    lastForcedScore = bestScore;
++                    return;
++                }
++            } catch (Throwable ignored) {
++                // fall through and select anyway
++            }
++        }
++
++        Method select = method(p.getClass(), M_SELECT_VIDEO_TRACK, best.getClass());
++        if (select == null) {
++            Log.w(TAG, "no selectVideoTrack(" + M_SELECT_VIDEO_TRACK + ")");
++            return;
++        }
++        try {
++            select.setAccessible(true);
++            select.invoke(p, best);
++            lastForcedScore = bestScore;
++            StringBuilder all = new StringBuilder();
++            for (Object track : tracks) {
++                if (all.length() > 0) {
++                    all.append(", ");
++                }
++                all.append(describe(sizeOf(track)));
++            }
++            Log.i(TAG, "quality pinned to " + describe(bestSize)
++                    + " (best of " + tracks.size() + ": " + all + ")");
++        } catch (Throwable t) {
++            Log.w(TAG, "selectVideoTrack failed", t);
++        }
++    }
++
++    /**
++     * Ranks tracks by pixel count. {@code VideoFormat.c()} hands back a lazily built
++     * {@link Size} whose orientation is not guaranteed, so comparing one side alone
++     * once ranked 852x480 above taller tracks. Area is orientation-proof.
++     */
++    private static long score(Size s) {
++        return s == null ? -1L : (long) s.getWidth() * s.getHeight();
++    }
++
++    private static String describe(Size s) {
++        return s == null ? "?" : s.getWidth() + "x" + s.getHeight();
++    }
++
++    /** VideoTrack -> its VideoFormat -> {@link Size}, or null. */
++    private static Size sizeOf(Object track) {
++        try {
++            Field f = field(track.getClass(), F_TRACK_FORMAT);
++            if (f == null) {
++                return null;
++            }
++            f.setAccessible(true);
++            Object format = f.get(track);
++            if (format == null) {
++                return null;
++            }
++            Method size = method(format.getClass(), M_FORMAT_SIZE);
++            if (size == null) {
++                return null;
++            }
++            size.setAccessible(true);
++            Object s = size.invoke(format);
++            return (s instanceof Size) ? (Size) s : null;
++        } catch (Throwable t) {
++            return null;
++        }
++    }
++
++    // -------------------------------------------------------------- plumbing
+ 
+     private static Method method(Class<?> type, String name, Class<?>... args) {
+@@ -198,5 +339,27 @@
+             }
+         }
++        // The parameter type may be a supertype of what we were handed.
++        if (args.length == 1) {
++            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
++                for (Method m : c.getDeclaredMethods()) {
++                    if (m.getName().equals(name) && m.getParameterTypes().length == 1
++                            && m.getParameterTypes()[0].isAssignableFrom(args[0])) {
++                        return m;
++                    }
++                }
++            }
++        }
+         return null;
+     }
++
++    private static Field field(Class<?> type, String name) {
++        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
++            try {
++                return c.getDeclaredField(name);
++            } catch (NoSuchFieldException ignored) {
++                // keep walking up
++            }
++        }
++        return null;
++    }
+ }

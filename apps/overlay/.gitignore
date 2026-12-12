@@ -1,0 +1,25 @@
+# Build outputs and local signing material (never commit keys)
+build/
+*.apk
+*.jks
+*.keystore
+classes/
+dex/
+
+# Exported logs (contain device usage records; not for the repo)
+logs/
+*.csv
+
+# Local regression run outputs
+tests/.shelltest.*
+
+# Editor / OS
+.vs/
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+desktop.ini
+
+# Compiled class files from host test runs
+*.class

@@ -1,0 +1,6 @@
+#!/system/bin/sh
+# Vendor screen capture (grabs the VIDEO plane, unlike screencap). type=0 = video plane.
+# Usage: cap <w> <h> <type> <layer> <out.png>   e.g. cap 1920 1080 0 0 /data/local/tmp/f.png
+CLASSPATH=/system/framework/mitvmiddlewareimpl.jar:/system/framework/mitvmiddleware.jar:/system/framework/MitvAPIImpl.jar:/data/local/tmp/cap.dex \
+LD_LIBRARY_PATH=/vendor/lib:/system/lib \
+app_process /data/local/tmp sr.Cap "$@"

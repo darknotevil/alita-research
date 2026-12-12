@@ -1,0 +1,174 @@
+[submodule "DebugOverlay-Android"]
+	path = source/DebugOverlay-Android
+	url = https://github.com/Manabu-GT/DebugOverlay-Android.git
+[submodule "FPS-Meter-Android"]
+	path = source/FPS-Meter-Android
+	url = https://github.com/rdevz-ph/FPS-Meter-Android.git
+[submodule "FrameX-Android"]
+	path = source/FrameX-Android
+	url = https://github.com/MaheshSharan/FrameX-Android.git
+[submodule "JustPlayer"]
+	path = source/JustPlayer
+	url = https://github.com/whistlingwoods/JustPlayer
+[submodule "LeanKeyboardF"]
+	path = source/LeanKeyboardF
+	url = https://github.com/AmakerGame/LeanKeyboardF
+[submodule "PerfOverlay"]
+	path = source/PerfOverlay
+	url = https://github.com/artos-n/PerfOverlay.git
+[submodule "amazon_mstar_t31"]
+	path = source/amazon_mstar_t31
+	url = https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31.git
+[submodule "amazon_mstar_t31_xiaomi_f2"]
+	path = source/amazon_mstar_t31_xiaomi_f2
+	url = https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31.git
+[submodule "android-fps-overlay"]
+	path = source/android-fps-overlay
+	url = https://github.com/libai4hao/android-fps-overlay.git
+[submodule "aosp11_apex"]
+	path = source/aosp11_apex
+	url = https://android.googlesource.com/platform/system/apex
+[submodule "aosp11_fmtlib"]
+	path = source/aosp11_fmtlib
+	url = https://android.googlesource.com/platform/external/fmtlib
+[submodule "aosp11_framework_hardware_interfaces"]
+	path = source/aosp11_framework_hardware_interfaces
+	url = https://android.googlesource.com/platform/frameworks/hardware/interfaces
+[submodule "aosp11_googletest"]
+	path = source/aosp11_googletest
+	url = https://android.googlesource.com/platform/external/googletest
+[submodule "aosp11_hardware_interfaces"]
+	path = source/aosp11_hardware_interfaces
+	url = https://android.googlesource.com/platform/hardware/interfaces
+[submodule "aosp11_hidl_tools"]
+	path = source/aosp11_hidl_tools
+	url = https://android.googlesource.com/platform/system/tools/hidl
+[submodule "aosp11_jsoncpp"]
+	path = source/aosp11_jsoncpp
+	url = https://android.googlesource.com/platform/external/jsoncpp
+[submodule "aosp11_kernel_configs"]
+	path = source/aosp11_kernel_configs
+	url = https://android.googlesource.com/kernel/configs
+[submodule "aosp11_libhidl"]
+	path = source/aosp11_libhidl
+	url = https://android.googlesource.com/platform/system/libhidl
+[submodule "aosp11_libvintf"]
+	path = source/aosp11_libvintf
+	url = https://android.googlesource.com/platform/system/libvintf
+[submodule "aosp11_linkerconfig"]
+	path = source/aosp11_linkerconfig
+	url = https://android.googlesource.com/platform/system/linkerconfig
+[submodule "aosp11_lmkd"]
+	path = source/aosp11_lmkd
+	url = https://android.googlesource.com/platform/system/memory/lmkd
+[submodule "aosp11_sepolicy"]
+	path = source/aosp11_sepolicy
+	url = https://android.googlesource.com/platform/system/sepolicy
+[submodule "aosp11_system_core"]
+	path = source/aosp11_system_core
+	url = https://android.googlesource.com/platform/system/core
+[submodule "aosp11_system_hardware_interfaces"]
+	path = source/aosp11_system_hardware_interfaces
+	url = https://android.googlesource.com/platform/system/hardware/interfaces
+[submodule "aosp11_tinyxml2"]
+	path = source/aosp11_tinyxml2
+	url = https://android.googlesource.com/platform/external/tinyxml2
+[submodule "aosp_atv_android11"]
+	path = source/aosp_atv_android11
+	url = https://android.googlesource.com/device/google/atv
+[submodule "compact_dex_converter"]
+	path = source/compact_dex_converter
+	url = https://github.com/fOmey/compact_dex_converter.git
+[submodule "firetv_mstar_t31"]
+	path = source/firetv_mstar_t31
+	url = https://github.com/davift/FireOS_FireTV_and_FireStick.git
+[submodule "jed_tv"]
+	path = source/jed_tv
+	url = https://github.com/d4hines/jed-tv.git
+[submodule "jocky_kernel"]
+	path = source/jocky_kernel
+	url = https://github.com/jockyw2001/kernel.git
+[submodule "jocky_mboot"]
+	path = source/jocky_mboot
+	url = https://github.com/jockyw2001/mboot.git
+[submodule "jocky_sdk"]
+	path = source/jocky_sdk
+	url = https://github.com/jockyw2001/sdk.git
+[submodule "jocky_utopia"]
+	path = source/jocky_utopia
+	url = https://github.com/jockyw2001/utopia.git
+[submodule "kernel_mstar_4_9_attempt"]
+	path = source/kernel_mstar_4_9_attempt
+	url = https://github.com/Thedemon007/kernel_mstar.git
+[submodule "libGPUCounters"]
+	path = source/libGPUCounters
+	url = https://github.com/ARM-software/libGPUCounters.git
+[submodule "mitv_machuca_p"]
+	path = source/mitv_machuca_p
+	url = https://github.com/MiCode/MiTV_OpenSource.git
+[submodule "mitv_venom_r"]
+	path = source/mitv_venom_r
+	url = https://github.com/MiCode/MiTV_OpenSource.git
+[submodule "mstar_sdk_mirror"]
+	path = source/mstar_sdk_mirror
+	url = https://github.com/Toysoft/mstar.git
+[submodule "mt76_reference"]
+	path = source/mt76_reference
+	url = https://github.com/openwrt/mt76.git
+[submodule "mt9221"]
+	path = source/mt9221
+	url = https://github.com/TCLOpenSource/mt9221.git
+[submodule "mt9653"]
+	path = source/mt9653
+	url = https://github.com/TCLOpenSource/mt9653.git
+[submodule "oceanus_tv_middleware"]
+	path = source/oceanus_tv_middleware
+	url = https://github.com/chencong1254/oceanus.git
+[submodule "oneplus_mt5867"]
+	path = source/oneplus_mt5867
+	url = https://github.com/techyminati/android_kernel_oneplus_mt5867.git
+[submodule "oppo_tv_m7642_root"]
+	path = source/oppo_tv_m7642_root
+	url = https://github.com/trmykqmbp5br-blip/oppo-tv-root.git
+[submodule "phh_v313_bionic"]
+	path = source/phh_v313_bionic
+	url = https://github.com/phhusson/platform_bionic.git
+[submodule "phh_v313_core"]
+	path = source/phh_v313_core
+	url = https://github.com/phhusson/platform_system_core.git
+[submodule "phh_v313_device"]
+	path = source/phh_v313_device
+	url = https://github.com/phhusson/device_phh_treble.git
+[submodule "phh_v313_linkerconfig"]
+	path = source/phh_v313_linkerconfig
+	url = https://github.com/phhusson/platform_system_linkerconfig.git
+[submodule "phh_v313_lmkd"]
+	path = source/phh_v313_lmkd
+	url = https://github.com/phhusson/platform_system_memory_lmkd.git
+[submodule "phh_v313_selinux"]
+	path = source/phh_v313_selinux
+	url = https://github.com/phhusson/platform_external_selinux.git
+[submodule "tcl_m7642_twrp"]
+	path = source/tcl_m7642_twrp
+	url = https://github.com/shenzong168/android_device_tcl_tcl_m7642.git
+[submodule "tcl_mt9653_components"]
+	path = source/tcl_mt9653_components
+	url = https://github.com/TCLOpenSource/mt9653.git
+[submodule "tflite_neuron_delegate"]
+	path = source/tflite_neuron_delegate
+	url = https://github.com/MediaTek-NeuroPilot/tflite-neuron-delegate.git
+[submodule "utopia_src"]
+	path = source/utopia_src
+	url = https://github.com/jockyw2001/utopia.git
+[submodule "vdexExtractor"]
+	path = source/vdexExtractor
+	url = https://github.com/anestisb/vdexExtractor.git
+[submodule "aerial"]
+	path = apps/aerial
+	url = https://github.com/darknotevil/AerialViews.git
+[submodule "smarttube"]
+	path = apps/smarttube
+	url = https://github.com/darknotevil/SmartTube.git
+[submodule "Player"]
+	path = source/Player
+	url = https://github.com/moneytoo/Player.git

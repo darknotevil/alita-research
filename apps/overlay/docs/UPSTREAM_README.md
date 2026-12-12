@@ -1,0 +1,161 @@
+# 安卓实时帧率浮层（免 root）
+
+[![CI](https://github.com/libai4hao/android-fps-overlay/actions/workflows/ci.yml/badge.svg)](https://github.com/libai4hao/android-fps-overlay/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/libai4hao/android-fps-overlay)](https://github.com/libai4hao/android-fps-overlay/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/LICENSE)
+
+在安卓手机上用一个几乎不挡视线的小数字，实时显示当前游戏的**实际出帧率**。
+数据来自 `SurfaceFlinger --timestats`，不需要 root、不注入游戏进程、不需要抓包或录屏。
+
+> 起因：手机自带的游戏助手帧率面板要滑出来、占半个屏幕，而且数据口径不明——同一时刻它显示 120，游戏其实只跑 30。于是做了这套「采集 + 极小浮层 + 本地日志」的工具，能显示、也能事后核对。
+
+## 特性
+
+- **免 root**：借助 `adb shell` 的读权限采集，全部在用户态完成
+- **极简显示**：11sp 数字 + 9sp 帧时间（`16ms`），半透明底，默认贴左上角，可切换 6 个位置
+- **一眼读懂**：数字颜色随帧率分档——≥110 绿、80–109 黄、<80 红；帧时间取 10 秒窗口的 P95，比 `1000/fps` 更能看出卡顿
+- **不干扰操作**：窗口带 `FLAG_NOT_TOUCHABLE`，绝不拦截触摸；`FLAG_NOT_FOCUSABLE` 不抢焦点
+- **可核对**：每秒写一行 CSV（出帧率 / 刷新率 / SurfaceFlinger 自报均值），能复盘整局
+- **自愈**：guard 脚本每 20 秒巡检，采集进程或浮层被杀后自动拉起；App 进程在、Service 已被回收时也能识别并恢复
+- **口径明确**：显示的是「该图层每秒真正上屏的帧数」，不是面板刷新率
+
+## 架构
+
+```
+dumpsys SurfaceFlinger --timestats -dump        （每秒一次）
+        │
+        ▼
+   fpsd.sh（在 adb shell 里跑，uid 2000）
+        ├─ 写 fps.txt：external files + /data/local/tmp（0644），内容 "<fps> <hz> <帧间隔P95>"
+        │      └─► Overlay App 每 500ms 按更新时间择优读，屏幕上显示帧率 + 帧时间
+        ├─ 写 fpsd.beat：采集心跳，给守卫判活（不经过上面的落盘）
+        ├─ 写 fpsd.log：采集与守卫共用的运行日志，超过 1MB 就挪成 fpsd.log.1（只留一份）
+        └─ 追加 CSV：/sdcard/Download/DFM-FPS/fps-YYYYMMDD.csv（每秒一行）
+
+Overlay App（每 2s）：写 files/overlay.state 服务心跳，guard 靠它区分"进程在"和"Service 在跑"
+fpsd_guard.sh（设备端，每 20s）：采集进程没了就拉起；心跳停 120s 就重启；Service 失联则广播 + am start
+keepalive.ps1（电脑端，每 15s）：连 guard 都被 ROM 清了，就经 adb 再拉起来
+```
+
+三层职责划分是刻意的：**采集要 shell 权限，显示要悬浮窗权限，两者都拿不到时就无法工作**，拆开后任何一层挂了都能单独重启。
+
+## 快速开始
+
+前置条件：Android 8.0+、电脑装好 `adb`、手机打开 USB 或无线调试。
+
+1. **构建 APK**（或使用 Releases 里的成品）：见 [docs/build.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/build.md)
+2. **安装**：`adb install -r app.apk`（Releases 的包用固定的发布签名，后续版本可直接覆盖安装；从 v1.2 及更早升级需先卸载一次，见 [docs/build.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/build.md)）
+3. **给悬浮窗权限**：设置 → 应用 → 特殊应用权限 → 悬浮窗 → 找到「帧率浮层」并打开
+   （这一步多数 ROM 无法用 adb 授予，必须手动点一次）
+4. **一键部署**：双击 `tools/start-mobile.cmd`
+   脚本会自动找到 adb 和设备，推送 7 个设备端文件（2 个 shell 脚本 + 5 个 awk 解析器）、起守护、拉起浮层并自检
+   自检不只看"东西在不在"：读数还要格式合法、6 秒内更新过；连更新时间都取不到时按"未知"处理，同样不算通过。失败会以退出码 1 指出卡在哪一项
+5. **进游戏**：屏幕左上角出现小数字；退到桌面或读数失效（超过 6 秒没更新）浮层自动隐藏
+
+脚本不写死任何路径和设备，`-Serial` / `-Package` 参数可覆盖；只装了 `adb` 没配环境变量也能自动探测常见安装位置。
+
+## 日志
+
+| 位置 | 说明 |
+| --- | --- |
+| 手机 `Download/DFM-FPS/fps-YYYYMMDD.csv` | 每秒一行，直接可用文件管理查看或分享 |
+| 电脑 `tools/export-logs.cmd` | 拉到本地 `logs/` 并输出平均值、低帧时段清单、丢帧合计与 P95 |
+
+CSV 共九列：`time,fps,hz,sf_avg,note,dropped,jank,interval_p95,latency_p95`。前五列与 1.3 及更早版本一致，新增的四列是这一秒的丢帧/卡顿增量，以及 10 秒窗口的帧间隔、上屏延迟 P95（1.4.0 起）。字段与分析方法见 [docs/data-format.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/data-format.md)。
+
+## 数据口径（为什么常和游戏助手对不上）
+
+| 来源 | 含义 | 取值方式 |
+| --- | --- | --- |
+| 本工具 | 目标图层**每秒实际呈现**的帧数 | `totalFrames` 差分 ÷ 真实耗时 |
+| SurfaceFlinger `averageFPS` | 同一图层的均值 | 自上次基线起的累计值，反应慢 |
+| 游戏助手一类面板 | 常见为**屏幕刷新率**或长时间窗均值 | 因此菜单里常显示 120，而游戏只有 30 |
+
+实测对照：出帧率 118 时 `averageFPS` 是 122.8，差异来自取样窗口；而在 60Hz 的结算界面，两者都掉到 28–32，此时若面板仍写 120，就能确认它读的是刷新率。
+
+## 已知限制
+
+- **重启手机后要重跑一次 `start-mobile.cmd`**：无 root 时 shell 进程不会开机自启；浮层 App 有开机广播自启（`BOOT_COMPLETED` 等系统广播，ROM 可能裁剪），但没有采集脚本就没有数据
+- **敏感界面会被系统隐藏**：悬浮窗授权页、安装器等界面会强制隐藏第三方悬浮窗（防点击劫持），这是系统行为，不是 bug
+- **只统计指定包的 SurfaceView 图层**：同包有多个 SurfaceView 时按帧差选当前出帧的那个；分屏、小窗、多实例场景需要自行调整匹配规则（`scripts/fpsd.sh` 顶部）
+- **采集精度约 ±1 帧**：1 秒窗口的固有误差；需要更细粒度可自行把窗口改长或加平滑
+- **画面长时间完全冻结时日志有空档**：连续 3 秒零帧会重建基线，因此只保证记下开头几条 `stall`，之后到重新出帧前可能没有样本行
+- **点了「关闭浮层」就不会自己回来**：位置记在 `files/pos.txt`，写成 `off` 后守护脚本也不再拉起；想恢复改回 `top_left` 或重跑 `start-mobile.cmd`
+- **`hz` 是窗口内的最高刷新率**：同一秒里从 120Hz 切到 60Hz 时，只有真正出现过新增帧的档位才计入；整窗口零帧记 `0`
+- **P95 有约 10 秒的滞后**：帧间隔/上屏延迟的 P95 是 10 秒滑动窗口的统计（1 秒窗口帧数太少、百分位不稳）。看"刚刚这一下卡不卡"用 `fps`/`note`，看整体手感用 `interval_p95`/`latency_p95`
+- **通知被关掉不影响浮层**：Android 13 起通知是运行时权限，首次打开会申请一次；拒绝后前台服务与浮层照常工作，只是通知栏没有常驻条目
+- **对局中偶发的 30 帧段来自系统切刷新率**：一加的场景策略会直接把游戏切到 60Hz（`OplusVrrScenePolicy`），持续 2–6 秒，CSV 里表现为 `fps≈30 / hz=60`。判断与缓解见 [docs/troubleshooting.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/troubleshooting.md)
+- **结算界面 ≈30 帧，别算进对局均值**：打完后停在结算/仓库界面，游戏锁 30fps、屏幕跑 60Hz，这段会明显拉低平均帧
+
+## 目录结构
+
+```
+app/            Android 悬浮窗工程（无第三方依赖，纯 framework API）
+  AndroidManifest.xml
+  src/com/doubao/fpsoverlay/
+scripts/        推到手机 /data/local/tmp 后常驻
+  fpsd.sh         采集：读 timestats → 写共享文件 + CSV（含丢帧/卡顿/P95），另写采集心跳
+  fpsd_guard.sh   看护：进程不在 / 心跳停了就重启，去重后回读确认
+  timestats.awk   解析一次 timestats 快照，取出所有候选 SurfaceView 图层的计数与直方图
+  select_layer.awk 用两拍之间的帧差挑出当前出帧的图层
+  fps_delta.awk   由帧差与耗时算速率，做区间过滤与钳制
+  frame_pct.awk   窗口首末两拍直方图差分，算帧间隔 / 上屏延迟的 P95
+  top_activity.awk 从 dumpsys activity 里取前台 Activity（topResumedActivity 优先）
+tools/          电脑侧 PowerShell（自动探测 adb / 设备，跨平台）
+  lib/Common.ps1  纯函数：设备解析、日志统计、SDK/JDK 定位
+  build-apk.ps1   一条命令构建签名 APK
+  start-mobile.ps1 / .cmd    一键部署并自检
+  export-logs.ps1 / .cmd     导出 CSV 并汇总
+  keepalive.ps1 / .cmd       电脑侧看门狗：采集进程被 ROM 清掉时自动拉起
+  verify-device.ps1 / .cmd   设备侧回归冒烟：心跳、挂载、关闭不复活、再拉起恢复
+tests/          单测（不需要真机）
+  shell/run.sh            awk/sh：解析、钳制、丢弃、换行
+  powershell/*.Tests.ps1  Pester：设备选择、日志汇总、路径探测
+  java/src/.../Tests.java Java 纯函数：帧时间列、目录回退、pos.txt 原子写
+  docs/check.ps1          文档与代码一致性（版本号、协议、字段、阈值）
+  run-tests.ps1           本地一次跑完四组
+docs/           原理、构建、排错、数据格式、测试
+.github/        CI（shellcheck + Pester/Java + APK 构建）与标签发布流水线
+```
+
+## 开发与测试
+
+```powershell
+pwsh -File tests\run-tests.ps1              # 四组都跑
+pwsh -File tests\run-tests.ps1 -Only Pester # 只跑 PowerShell 侧
+pwsh -File tests\run-tests.ps1 -Only Java   # 只跑 Java 纯函数（不需要手机）
+bash tests/shell/run.sh                     # 只跑 awk/sh 侧（Git Bash 亦可）
+```
+
+测试不依赖手机：`tests/fixtures/` 里放了真实的 `timestats -dump` 快照和构造的双图层快照，用来验证图层匹配（不会误取窗口层、不会命中相似包名）、多图层按帧差选层、帧差计算、越界丢弃、刷新率钳制与前台 Activity 解析。`fpsd.sh` 的主循环也在假 `dumpsys` / 假时钟下跑真脚本，覆盖退出游戏、发布失败、跨午夜、守护判活。详情见 [docs/testing.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/testing.md)。
+
+CI 在 Ubuntu 上跑三件事：`shellcheck` + awk 单测、Pester 与 Java 纯函数单测、用 Linux 版 SDK 工具链实际构建 APK（顺带证明构建脚本可移植）。推 `v*` 标签时 `release.yml` 先重跑同一套测试（CI 的红点拦不住发布），再按标签检出源码（并核对 SHA）、用 secret 里的固定 keystore 构建、校验 `versionName` 与标签一致、算 SHA-256 并发布到 Releases（缺 keystore secret 会直接失败，不会发出调试签名的包）。发布签名的配置见 [docs/build.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/build.md#发布签名)。
+
+### 发版与补发
+
+正常发版就是打标签。已经发出去的版本要重发（构建挂了、资产传坏了、想验证构建可复现），用 `workflow_dispatch` 指到**同一个标签**重跑，别挪标签、也别删了重建：
+
+```bash
+git tag -a v1.4.3 -m "v1.4.3" && git push origin v1.4.3   # 发版：打标签即触发
+gh workflow run release.yml -f tag=v1.4.3 --ref main       # 补发/重跑：按该标签检出源码，覆盖同名资产
+gh run watch                                              # 盯住这次运行
+gh release view v1.4.3 --json assets,body                 # 核对 app.apk 与 app.apk.sha256
+```
+
+`tag` 输入就是检出目标：工作流先校验格式、按该 ref 检出、再比对 `HEAD` 与 `refs/tags/<tag>`，标签不存在或填错直接失败，不会拿主分支源码打出同版本号的包。资产用 `--clobber` 覆盖，所以 `app.apk.sha256` 可以和上一次逐字比对——两边一致就说明构建确实可复现（见 [docs/build.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/docs/build.md#字节可复现)）。
+
+## 隐私
+
+- 应用不申请网络权限，不联网、不上传
+- 采集脚本只读系统统计，写入的文件留在手机本地
+- 仓库内不含任何设备序列号、IP、SSID、账号等标识
+
+对外只暴露两个入口：启动用的 `MainActivity`，以及给 adb 用的 `WakeReceiver`。后者在
+manifest 上挂 `android:permission="android.permission.DUMP"`——这是 signature|privileged
+权限，只有 shell/root 持有，普通应用发不进来，所以它不能被第三方应用用来唤醒浮层。
+
+## 许可
+
+MIT，见 [LICENSE](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/LICENSE)。
+
+变更记录见 [CHANGELOG.md](https://github.com/libai4hao/android-fps-overlay/blob/f2adb79c3a86a714e13f3efff8630561ab6229b5/CHANGELOG.md)。

@@ -1,0 +1,152 @@
+diff --git a/manifest.sh b/manifest.sh
+new file mode 100644
+--- /dev/null
++++ b/manifest.sh
+@@ -0,0 +1,59 @@
++#!/usr/bin/env bash
++set -euo pipefail
++PROJ=$PWD
++WORK="$PWD/manifest"
++OUT="$PWD/AndroidManifest.xml"
++VERSION_CODE="${VERSION_CODE:-1000000001}"
++command -v apktool >/dev/null || { echo "apktool not on PATH"; exit 1; }
++case "$(apktool --version 2>/dev/null)" in
++  2.*) echo "apktool $(apktool --version) is too old for this compileSdk-36 app; need 3.x"; exit 1;;
++esac
++
++mkdir "$WORK"; cd "$WORK"
++
++# Install a compatible framework with apktool if before running.
++echo "==> decode (resources only, dex untouched)"
++apktool d -s -f -o dec "$ORIG" >/dev/null
++
++echo "==> strip telemetry components"
++python3 "$PROJ/patch_manifest.py" dec/AndroidManifest.xml
++
++# Park versionCode far above anything VK will ship so the store never considers
++# this an out-of-date install. apktool keeps versionCode/versionName out of the
++# decoded manifest and re-injects them from apktool.yml at build time.
++# versionName is deliberately left at the real "2.115": the API talks to VK with
++# it, and the mods that work keep a plausible name too.
++echo "==> bump versionCode to $VERSION_CODE"
++python3 - "$VERSION_CODE" <<'PY'
++import re, sys
++code = sys.argv[1]
++path = "dec/apktool.yml"
++src = open(path, encoding="utf-8").read()
++new, n = re.subn(r"(versionCode:\s*)'?\d+'?", r"\g<1>%s" % code, src, count=1)
++if n != 1:
++    raise SystemExit("versionCode not found in apktool.yml")
++open(path, "w", encoding="utf-8").write(new)
++print("    apktool.yml versionCode -> %s" % code)
++PY
++
++# Even the Android-14 framework lacks the API 35/36 colours this file aliases.
++# The rebuilt resources are discarded, so any value will do.
++sed -i 's#@android:color/[A-Za-z_0-9]*#\#ff000000#g' dec/res/values-v34/colors.xml
++
++echo "==> rebuild"
++apktool b -f -o rebuilt.apk dec > build.log 2>&1 || {
++  grep -oE 'error: .*' build.log | head -20; tail -5 build.log; echo "apktool build failed"; exit 1; }
++
++echo "==> verify the manifest against the original"
++strip() { sed -e 's/ (line=[0-9]*)//' -e '/android:versionCode/d'; }
++aapt dump xmltree "$ORIG"    AndroidManifest.xml | strip > o.txt
++aapt dump xmltree rebuilt.apk AndroidManifest.xml | strip > n.txt
++added=$(diff o.txt n.txt | grep -c '^>' || true)
++removed=$(diff o.txt n.txt | grep -c '^<' || true)
++echo "    added lines: $added, removed lines: $removed"
++[ "$added" = "0" ] || { echo "manifest gained content — refusing"; exit 1; }
++[ "$removed" = "46" ] || { echo "expected 46 removed lines, got $removed — refusing"; exit 1; }
++
++unzip -q -o rebuilt.apk AndroidManifest.xml -d harvested
++cp harvested/AndroidManifest.xml "$OUT"
++echo "==> $OUT ($(stat -c%s "$OUT") bytes)"
+diff --git a/patch_manifest.py b/patch_manifest.py
+new file mode 100644
+--- /dev/null
++++ b/patch_manifest.py
+@@ -0,0 +1,83 @@
++#!/usr/bin/env python3
++"""Strip telemetry components from an apktool-decoded AndroidManifest.xml.
++
++Same set aivendil_mod removes, and for the
++same reason: these libraries are wired up by a ContentProvider or a background
++service declared here, so deleting the declaration stops them from ever starting.
++The classes stay in the dex as dead code — nothing is stubbed, nothing can throw.
++
++Deliberately NOT touched: androidx.startup.InitializationProvider (WorkManager,
++emoji2, lifecycle, profileinstaller hang off it), com.vk.metrics AppMeasuring
++provider and ru.ok.android.onelog, VK's own API/init providers, and Cast.
++
++Every target must be a single self-closing element, and must be found exactly
++once — anything else aborts rather than guessing.
++
++Usage: patch_manifest.py <decoded>/AndroidManifest.xml
++"""
++import re
++import sys
++
++# Exact android:name values to delete.
++EXACT = [
++    # OK Tracer: crash reports, heap dumps, performance metrics.
++    "ru.ok.tracer.startup.InitializationProvider",
++    # myTarget ad SDK self-initialisation.
++    "com.my.target.common.MyTargetContentProvider",
++    # VK's own profiler: memory dumps and perf metrics.
++    "com.vk.traceprofiler.TraceProfilerServiceImpl",
++    "com.vk.traceprofiler.TraceProfilerReceiver",
++    # Firebase / GA background measurement delivery.
++    "com.google.android.gms.measurement.AppMeasurementReceiver",
++    "com.google.android.gms.measurement.AppMeasurementService",
++    "com.google.android.gms.measurement.AppMeasurementJobService",
++]
++
++# Prefix matches: the tracer registers its initializers as application-level
++# meta-data named "ru.ok.tracer.startup.Initializer@<uuid>".
++PREFIX = [
++    "ru.ok.tracer.startup.Initializer@",
++]
++
++
++def main():
++    path = sys.argv[1]
++    lines = open(path, encoding="utf-8").read().splitlines(keepends=True)
++
++    keep, removed, hits = [], [], {name: 0 for name in EXACT}
++    prefix_hits = 0
++
++    for line in lines:
++        m = re.search(r'android:name="([^"]+)"', line)
++        name = m.group(1) if m else None
++        drop = False
++        if name in hits:
++            hits[name] += 1
++            drop = True
++        elif name and any(name.startswith(p) for p in PREFIX):
++            prefix_hits += 1
++            drop = True
++        if drop:
++            if not line.rstrip().endswith("/>"):
++                raise SystemExit("not a self-closing element, refusing: %s" % line.strip())
++            removed.append(name)
++        else:
++            keep.append(line)
++
++    missing = [n for n, c in hits.items() if c == 0]
++    dupes = [n for n, c in hits.items() if c > 1]
++    if missing:
++        raise SystemExit("not found in manifest: %s" % ", ".join(missing))
++    if dupes:
++        raise SystemExit("found more than once: %s" % ", ".join(dupes))
++    if prefix_hits == 0:
++        raise SystemExit("no ru.ok.tracer Initializer meta-data found")
++
++    open(path, "w", encoding="utf-8").writelines(keep)
++    for name in removed:
++        print("    removed %s" % name)
++    print("    %d components/meta-data stripped" % len(removed))
++
++
++if __name__ == "__main__":
++    main()

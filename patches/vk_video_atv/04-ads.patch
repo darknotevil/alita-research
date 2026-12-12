@@ -1,0 +1,145 @@
+diff --git a/src/vkfix/AdBlock.java b/src/vkfix/AdBlock.java
+new file mode 100644
+--- /dev/null
++++ b/src/vkfix/AdBlock.java
+@@ -0,0 +1,54 @@
++package vkfix;
++
++import android.util.Log;
++
++/**
++ * Gate for VK's in-player ad rolls.
++ *
++ * <p>{@code TvPlayerAdsDelegate} decides whether to play an ad for a given
++ * {@code com.vk.dto.common.AdSection} (PREROLL / MIDROLL / POSTROLL). A call to
++ * {@link #allow} is spliced in at the top of that decision method: returning
++ * false makes it report "no ad" before any of VK's own conditions are evaluated,
++ * which stops the roll from being requested or played at all.
++ *
++ * <p>The section is taken as {@link Object} and matched by name, so nothing here
++ * depends on VK's obfuscated field names — only on the enum constant names,
++ * which R8 keeps because they are used for serialisation.
++ */
++public final class AdBlock {
++
++    private static final String TAG = "VkAdBlock";
++
++    /**
++     * Ad sections that are never played — every roll the delegate can serve.
++     * Names come from {@code AdSection}.
++     */
++    private static final String[] BLOCKED = {"PREROLL", "MIDROLL", "POSTROLL"};
++
++    private static int blocked;
++
++    private AdBlock() {
++    }
++
++    /**
++     * @param section the {@code AdSection} the player is about to serve
++     * @return true to let VK's own logic decide, false to report "no ad"
++     */
++    public static boolean allow(Object section) {
++        try {
++            String name = String.valueOf(section);
++            for (int i = 0; i < BLOCKED.length; i++) {
++                if (BLOCKED[i].equals(name)) {
++                    blocked++;
++                    if (blocked <= 5 || blocked % 50 == 0) {
++                        Log.i(TAG, "blocked " + name + " (total " + blocked + ")");
++                    }
++                    return false;
++                }
++            }
++        } catch (Throwable t) {
++            Log.w(TAG, "gate failed open", t);
++        }
++        return true;
++    }
++}
+diff --git a/ads.py b/ads.py
+new file mode 100644
+--- /dev/null
++++ b/ads.py
+@@ -0,0 +1,73 @@
++#!/usr/bin/env python3
++"""Splice the vkfix.AdBlock gate into TvPlayerAdsDelegate's ad decision method.
++
++The method answers "should an ad be served for this AdSection at this position".
++We insert, right at its top:
++
++    invoke-static {p1}, Lvkfix/AdBlock;->allow(Ljava/lang/Object;)Z
++    move-result v0
++    if-nez v0, :vkfix_pass
++    const/4 v0, 0x0
++    return v0
++    :vkfix_pass
++
++so a blocked section short-circuits to false before any of VK's own conditions
++run. v0 is free at method entry; if the method has no local registers at all,
++`.registers` is bumped by one, which is safe because `pN` names in smali are
++resolved from that directive.
++
++Usage: patch_ads.py <smali-root> <class-path>:<method-name> [...]
++"""
++import re
++import sys
++
++GUARD = """    invoke-static {p1}, Lvkfix/AdBlock;->allow(Ljava/lang/Object;)Z
++
++    move-result v0
++
++    if-nez v0, :vkfix_pass
++
++    const/4 v0, 0x0
++
++    return v0
++
++    :vkfix_pass
++"""
++
++SIGNATURE = "(Lcom/vk/dto/common/AdSection;Ljava/lang/Float;)Z"
++NARGS = 3  # this + AdSection + Float
++
++
++def patch(path, method):
++    src = open(path, encoding="utf-8").read()
++    head = ".method public final %s%s" % (method, SIGNATURE)
++    start = src.find(head)
++    if start < 0:
++        raise SystemExit("method %s%s not found in %s" % (method, SIGNATURE, path))
++    if "Lvkfix/AdBlock;" in src:
++        raise SystemExit("%s already patched" % path)
++
++    m = re.compile(r"^\s*\.registers (\d+)\s*$", re.M).search(src, start)
++    if not m:
++        raise SystemExit("no .registers in %s%s" % (method, SIGNATURE))
++    registers = int(m.group(1))
++    if registers - NARGS < 1:
++        src = src[:m.start()] + "\n    .registers %d\n" % (registers + 1) + src[m.end():]
++        m = re.compile(r"^\s*\.registers (\d+)\s*$", re.M).search(src, start)
++        registers += 1
++
++    out = src[:m.end()] + "\n" + GUARD + src[m.end():]
++    open(path, "w", encoding="utf-8").write(out)
++    print("    %s -> %s%s patched (.registers %d)"
++          % (path.split("/smali/")[-1], method, SIGNATURE, registers))
++
++
++def main():
++    root = sys.argv[1].rstrip("/")
++    for spec in sys.argv[2:]:
++        cls, method = spec.rsplit(":", 1)
++        patch("%s/%s.smali" % (root, cls), method)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/ads.sh b/ads.sh
+new file mode 100644
+--- /dev/null
++++ b/ads.sh
+@@ -0,0 +1,3 @@
++python3 ads.py ads_smali \
++  "com/vk/tv/features/player/presentation/ads/c:b" \
++  "com/vk/tv/features/redesign/player/ads/c:a"

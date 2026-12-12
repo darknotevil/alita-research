@@ -1,0 +1,20 @@
+#!/system/bin/sh
+# Safe minimal boot payload example — copy to the TV as /sdcard/adbroot/boot.sh
+# and extend to taste. Runs as ROOT (u:r:su:s0) via adbprobe each boot.
+# Rules: keep it idempotent (safe on every run), log what you do, never put
+# secrets or private addresses in it.
+echo "[boot.sh] start $(date) uid=$(id -u) ctx=$(cat /proc/self/attr/current 2>/dev/null)"
+
+# --- example: CPU governor (uncomment to use) ---
+# for i in 0 1 2 3; do
+#   echo performance > /sys/devices/system/cpu/cpufreq/policy$i/scaling_governor 2>/dev/null
+# done
+
+# --- example: mount an NFS share (fill in YOUR own host/export; ro + nolock) ---
+# NAS_SRC=<host>:/<export>
+# if ! grep -q ' /mnt/nasfs nfs' /proc/mounts; then
+#   mkdir -p /mnt/nasfs
+#   mount -t nfs -o ro,nolock,vers=3,soft "$NAS_SRC" /mnt/nasfs && echo "[boot.sh] nfs mounted"
+# fi
+
+echo "[boot.sh] done"

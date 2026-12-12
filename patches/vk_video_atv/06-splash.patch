@@ -1,0 +1,29 @@
+diff --git a/splash.sh b/splash.sh
+new file mode 100644
+--- /dev/null
++++ b/splash.sh
+@@ -0,0 +1,24 @@
++# The splash jingle. VK plays it from two places: TvSplashPlayerController feeds
++# <type>/loop_in.mp4 + audio_loop*.m4a to an ExoPlayer, and TvSplashIntroAudioPlayer
++# plays static_splash/splash_sound.mp3 on a MediaPlayer. Both ExoPlayer method names
++# and the splash type picked at runtime are obfuscated/variable, so the asset side is
++# the reliable cut: same container, same codec, same duration, no audio in it.
++# The assets must stay STORED (zip -0) — they are opened through AssetFileDescriptor,
++# which fails on a deflated entry.
++echo "==> silence the splash audio"
++mkdir -p mute/assets/master_splash mute/assets/static_splash
++unzip -q -o "$ORIG" 'assets/master_splash/loop_in.mp4' -d mute_src
++ffmpeg -v error -y -f lavfi -i anullsrc=r=44100:cl=stereo -t 8.0 -c:a aac -b:a 24k \
++       mute/assets/master_splash/audio_loop.m4a
++ffmpeg -v error -y -f lavfi -i anullsrc=r=44100:cl=stereo -t 1.0 -c:a aac -b:a 24k \
++       mute/assets/master_splash/audio_loop_out.m4a
++ffmpeg -v error -y -f lavfi -i anullsrc=r=44100:cl=stereo -t 6.06 -c:a libmp3lame -b:a 24k \
++       mute/assets/static_splash/splash_sound.mp3
++ffmpeg -v error -y -i mute_src/assets/master_splash/loop_in.mp4 \
++       -f lavfi -i anullsrc=r=44100:cl=stereo \
++       -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 24k -shortest -movflags +faststart \
++       mute/assets/master_splash/loop_in.mp4
++(cd mute && zip -q -0 -X ../raw.apk \
++  assets/master_splash/audio_loop.m4a assets/master_splash/audio_loop_out.m4a \
++  assets/master_splash/loop_in.mp4 assets/static_splash/splash_sound.mp3)
++unzip -v raw.apk | grep -E 'master_splash|static_splash' | sed 's/^/    /'

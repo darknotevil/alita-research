@@ -1,0 +1,5 @@
+/build/
+/out/
+/inputs/
+/tmp/
+__pycache__/

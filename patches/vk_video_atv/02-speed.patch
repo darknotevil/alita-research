@@ -1,0 +1,438 @@
+diff --git a/src/vkfix/PlayerHolder.java b/src/vkfix/PlayerHolder.java
+new file mode 100644
+--- /dev/null
++++ b/src/vkfix/PlayerHolder.java
+@@ -0,0 +1,202 @@
++package vkfix;
++
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++
++import java.lang.ref.WeakReference;
++import java.lang.reflect.Method;
++
++/** Remote speed controls for the active VK player. */
++public final class PlayerHolder {
++
++    static final String TAG = "VkTweaks";
++
++    /** {@code BaseVideoPlayer.b(float)} — {@code <set-playbackSpeed>}. */
++    private static final String M_SET_SPEED = "b";
++    /** {@code BaseVideoPlayer.e()} — {@code <get-playbackSpeed>} (field {@code w}). */
++    private static final String M_GET_SPEED = "e";
++    /** {@code OneVideoExoPlayer.getPlaybackSpeeds()} -> the menu's own float[]. */
++    private static final String M_GET_SPEEDS = "Z";
++    /**
++     * Fallback steps, used only if {@code getPlaybackSpeeds()} cannot be reached.
++     * Normally the steps come from the player itself — {@code speed.py}
++     * widens VK's own array, so the menu and these keys always agree.
++     */
++    static final float[] SPEEDS = {
++            0.25f, 0.5f, 0.75f, 0.85f, 0.9f, 0.95f,
++            1.0f,
++            1.05f, 1.1f, 1.15f, 1.2f, 1.25f, 1.3f, 1.4f,
++            1.5f, 1.6f, 1.7f, 1.8f, 1.9f, 2.0f,
++            2.5f, 3.0f,
++    };
++
++    private static final long SPEED_POLL_MS = 2000L;
++
++    private static WeakReference<Object> player = new WeakReference<>(null);
++    /** Last speed we applied; carried across videos so playback rate is sticky. */
++    private static float remembered = 1.0f;
++    private static boolean restorePending;
++    private static boolean speedPumpRunning;
++
++    private PlayerHolder() {
++    }
++
++    /** Spliced into {@code BaseVideoPlayer.<init>}. */
++    public static void attach(Object instance) {
++        try {
++            player = new WeakReference<>(instance);
++            // Deliberately not resetting `remembered`: a speed chosen on one video
++            // should carry to the next, which is what the menu's "apply to all
++            // videos" wording promises anyway.
++            restorePending = remembered != 1.0f;
++            startSpeedPump();
++        } catch (Throwable t) {
++            Log.w(TAG, "attach failed", t);
++        }
++    }
++
++    static Object player() {
++        return player.get();
++    }
++
++    /** Current rate as the player sees it, so steps start from the truth. */
++    static float speed() {
++        Object p = player.get();
++        if (p != null) {
++            Method m = method(p.getClass(), M_GET_SPEED);
++            if (m != null) {
++                try {
++                    m.setAccessible(true);
++                    Object v = m.invoke(p);
++                    if (v instanceof Float && (Float) v > 0f) {
++                        return (Float) v;
++                    }
++                } catch (Throwable ignored) {
++                    // fall back to what we remember
++                }
++            }
++        }
++        return remembered;
++    }
++
++    /** The steps the player's own menu offers, so keys and menu never diverge. */
++    private static float[] steps(Object p) {
++        Method m = method(p.getClass(), M_GET_SPEEDS);
++        if (m != null) {
++            try {
++                m.setAccessible(true);
++                Object v = m.invoke(p);
++                if (v instanceof float[] && ((float[]) v).length > 1) {
++                    return (float[]) v;
++                }
++            } catch (Throwable ignored) {
++                // fall through
++            }
++        }
++        return SPEEDS;
++    }
++
++    /**
++     * Steps the playback speed one notch.
++     *
++     * @param direction +1 for faster, -1 for slower
++     * @return the new speed, or 0 if there is no player to talk to
++     */
++    static float nudgeSpeed(int direction) {
++        Object p = player.get();
++        if (p == null) {
++            return 0f;
++        }
++        float[] table = steps(p);
++        int index = nearestIndex(table, speed());
++        int next = Math.max(0, Math.min(table.length - 1, index + direction));
++        float target = table[next];
++        if (!apply(p, target)) {
++            return 0f;
++        }
++        remembered = target;
++        restorePending = false;
++        return target;
++    }
++
++    private static int nearestIndex(float[] table, float value) {
++        int best = 0;
++        float bestDelta = Float.MAX_VALUE;
++        for (int i = 0; i < table.length; i++) {
++            float d = Math.abs(table[i] - value);
++            if (d < bestDelta) {
++                bestDelta = d;
++                best = i;
++            }
++        }
++        return best;
++    }
++
++    private static boolean apply(Object p, float value) {
++        Method m = method(p.getClass(), M_SET_SPEED, float.class);
++        if (m == null) {
++            Log.w(TAG, "no setPlaybackSpeed(" + M_SET_SPEED + ") on " + p.getClass().getName());
++            return false;
++        }
++        try {
++            m.setAccessible(true);
++            m.invoke(p, value);
++            return true;
++        } catch (Throwable t) {
++            Log.w(TAG, "setPlaybackSpeed failed", t);
++            return false;
++        }
++    }
++
++    // ---------------------------------------------------------------- speed
++
++    private static void startSpeedPump() {
++        if (speedPumpRunning) {
++            return;
++        }
++        speedPumpRunning = true;
++        final Handler handler = new Handler(Looper.getMainLooper());
++        handler.post(new Runnable() {
++            @Override
++            public void run() {
++                if (player.get() == null) {
++                    speedPumpRunning = false;
++                    return;
++                }
++                restoreSpeed();
++                handler.postDelayed(this, SPEED_POLL_MS);
++            }
++        });
++    }
++
++    /** Re-applies a remembered non-default speed once a new player is playing. */
++    private static void restoreSpeed() {
++        if (!restorePending) {
++            return;
++        }
++        Object p = player.get();
++        if (p == null) {
++            return;
++        }
++        if (Math.abs(speed() - remembered) < 0.001f) {
++            restorePending = false;
++            return;
++        }
++        if (apply(p, remembered)) {
++            restorePending = false;
++            Log.i(TAG, "speed restored to " + remembered);
++        }
++    }
++
++    private static Method method(Class<?> type, String name, Class<?>... args) {
++        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
++            try {
++                return c.getDeclaredMethod(name, args);
++            } catch (NoSuchMethodException ignored) {
++                // keep walking up
++            }
++        }
++        return null;
++    }
++}
+diff --git a/src/vkfix/Keys.java b/src/vkfix/Keys.java
+new file mode 100644
+--- /dev/null
++++ b/src/vkfix/Keys.java
+@@ -0,0 +1,78 @@
++package vkfix;
++
++import android.app.Activity;
++import android.util.Log;
++import android.view.KeyEvent;
++import android.widget.Toast;
++
++/**
++ * Remote/keyboard shortcuts, spliced into {@code TvMainActivity.dispatchKeyEvent}.
++ *
++ * <p>PAGE_UP / PAGE_DOWN step the playback speed through {@link PlayerHolder#SPEEDS},
++ * the way SmartTube does it. The keys are only swallowed while a player is actually
++ * attached, so everywhere else in the app they behave exactly as before.
++ */
++public final class Keys {
++
++    private static final String TAG = PlayerHolder.TAG;
++
++    private static Toast toast;
++
++    private Keys() {
++    }
++
++    /** @return true if the event was handled and must not reach the app */
++    public static boolean onKey(Activity activity, KeyEvent event) {
++        try {
++            if (event == null) {
++                return false;
++            }
++            int code = event.getKeyCode();
++            if (code != KeyEvent.KEYCODE_PAGE_UP && code != KeyEvent.KEYCODE_PAGE_DOWN) {
++                return false;
++            }
++            if (PlayerHolder.player() == null) {
++                return false;
++            }
++            // Swallow the whole press, but act once per down (repeats included, so
++            // holding the key ramps the speed).
++            if (event.getAction() != KeyEvent.ACTION_DOWN) {
++                return true;
++            }
++
++            // PAGE_UP slows down, PAGE_DOWN speeds up — matches how the remote's keys sit.
++            float now = PlayerHolder.nudgeSpeed(code == KeyEvent.KEYCODE_PAGE_UP ? -1 : +1);
++            if (now <= 0f) {
++                return false;
++            }
++            show(activity, format(now) + "×");
++            Log.i(TAG, "speed -> " + now);
++            return true;
++        } catch (Throwable t) {
++            Log.w(TAG, "key handling failed", t);
++            return false;
++        }
++    }
++
++    private static String format(float value) {
++        String s = String.format(java.util.Locale.US, "%.2f", value);
++        while (s.endsWith("0")) {
++            s = s.substring(0, s.length() - 1);
++        }
++        if (s.endsWith(".")) {
++            s = s.substring(0, s.length() - 1);
++        }
++        return s;
++    }
++
++    private static void show(Activity activity, String text) {
++        if (activity == null) {
++            return;
++        }
++        if (toast != null) {
++            toast.cancel();
++        }
++        toast = Toast.makeText(activity, text, Toast.LENGTH_SHORT);
++        toast.show();
++    }
++}
+diff --git a/speed.py b/speed.py
+new file mode 100644
+--- /dev/null
++++ b/speed.py
+@@ -0,0 +1,143 @@
++#!/usr/bin/env python3
++"""Splice the speed hooks into classes6.
++
++1. one.video.player.BaseVideoPlayer.<init>(Z)V
++   -> vkfix.PlayerHolder.attach(this), right after the Object super() call, which
++      is the first point where `this` may legally escape.
++
++2. com.vk.tv.presentation.base.TvMainActivity.dispatchKeyEvent(KeyEvent)Z
++   -> vkfix.Keys.onKey(this, event) as a prologue; true swallows the event.
++
++Both abort loudly if the anchor is missing or already patched, so a VK version
++bump fails the build instead of silently shipping a no-op.
++
++Usage: patch_features.py <smali-root>
++"""
++import re
++import sys
++
++PLAYER = "one/video/player/BaseVideoPlayer"
++ACTIVITY = "com/vk/tv/presentation/base/TvMainActivity"
++EXO = "b42/r"
++
++# The list VK's own speed menu offers, and the steps PAGE_UP/PAGE_DOWN walk —
++# one source of truth, because vkfix.PlayerHolder reads it back through
++# getPlaybackSpeeds() instead of keeping its own copy.
++#
++# Safe to extend: the menu labels every entry generically as
++# `speed == 1.0 ? "Обычная" : speed + "x"` (one.video ...settings.b0.l), so there
++# is no fixed string-resource table to fall out of.
++SPEEDS = [
++    0.25, 0.5, 0.75, 0.85, 0.9, 0.95,
++    1.0,
++    1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4,
++    1.5, 1.6, 1.7, 1.8, 1.9, 2.0,
++    2.5, 3.0,
++]
++
++SUPER_CALL = "invoke-direct {p0}, Ljava/lang/Object;-><init>()V"
++ATTACH = "\n    invoke-static {p0}, Lvkfix/PlayerHolder;->attach(Ljava/lang/Object;)V\n"
++
++KEY_GUARD = """
++    invoke-static {p0, p1}, Lvkfix/Keys;->onKey(Landroid/app/Activity;Landroid/view/KeyEvent;)Z
++
++    move-result v0
++
++    if-eqz v0, :vkfix_keys_pass
++
++    const/4 v0, 0x1
++
++    return v0
++
++    :vkfix_keys_pass
++"""
++
++
++def read(root, cls):
++    path = "%s/%s.smali" % (root, cls)
++    return path, open(path, encoding="utf-8").read()
++
++
++def patch_player(root):
++    path, src = read(root, PLAYER)
++    if "Lvkfix/PlayerHolder;" in src:
++        raise SystemExit("%s already patched" % path)
++    start = src.find(".method public constructor <init>(Z)V")
++    if start < 0:
++        raise SystemExit("BaseVideoPlayer.<init>(Z)V not found")
++    end = src.find(".end method", start)
++    at = src.find(SUPER_CALL, start, end)
++    if at < 0:
++        raise SystemExit("super() call not found in BaseVideoPlayer.<init>")
++    at += len(SUPER_CALL)
++    open(path, "w", encoding="utf-8").write(src[:at] + ATTACH + src[at:])
++    print("    %s <init>(Z)V -> PlayerHolder.attach" % PLAYER)
++
++
++def patch_activity(root):
++    path, src = read(root, ACTIVITY)
++    if "Lvkfix/Keys;" in src:
++        raise SystemExit("%s already patched" % path)
++    head = ".method public final dispatchKeyEvent(Landroid/view/KeyEvent;)Z"
++    start = src.find(head)
++    if start < 0:
++        raise SystemExit("TvMainActivity.dispatchKeyEvent not found")
++    m = re.compile(r"^\s*\.registers (\d+)\s*$", re.M).search(src, start)
++    if not m:
++        raise SystemExit("no .registers in dispatchKeyEvent")
++    registers = int(m.group(1))
++    # p0 + p1 = 2 argument registers; we need at least one local for v0.
++    if registers - 2 < 1:
++        src = src[:m.start()] + "\n    .registers %d\n" % (registers + 1) + src[m.end():]
++        m = re.compile(r"^\s*\.registers (\d+)\s*$", re.M).search(src, start)
++        registers += 1
++    out = src[:m.end()] + KEY_GUARD + src[m.end():]
++    open(path, "w", encoding="utf-8").write(out)
++    print("    %s dispatchKeyEvent -> Keys.onKey (.registers %d)" % (ACTIVITY, registers))
++
++
++def patch_speeds(root):
++    """Widen b42.r.i0, the float[] behind getPlaybackSpeeds()."""
++    import struct
++
++    path, src = read(root, EXO)
++    # baksmali interleaves `.line N` directives, so the three instructions are not
++    # adjacent — allow anything but other instructions between them.
++    gap = r"(?:[ \t]*\n|[ \t]*\.line \d+[ \t]*\n)*[ \t]*"
++    m = re.search(
++        r"(const(?:/16|/4)? v0, 0x[0-9a-f]+)[ \t]*\n" + gap
++        + r"(new-array v0, v0, \[F)[ \t]*\n" + gap
++        + r"(fill-array-data v0, :(\w+))",
++        src)
++    if not m:
++        raise SystemExit("speed array creation not found in %s" % path)
++    label = m.group(4)
++
++    count = len(SPEEDS)
++    if count > 0x7fff:
++        raise SystemExit("too many speeds")
++    src = src[:m.start(1)] + "const/16 v0, 0x%x" % count + src[m.end(1):]
++
++    body = "".join(
++        "        0x%08x    # %sf\n" % (
++            struct.unpack(">I", struct.pack(">f", v))[0], repr(round(v, 4)))
++        for v in SPEEDS)
++    pattern = re.compile(
++        r"(:%s\s*\n\s*\.array-data 4\s*\n)(.*?)(\s*\.end array-data)" % label, re.S)
++    if not pattern.search(src):
++        raise SystemExit("array-data block :%s not found" % label)
++    src = pattern.sub(lambda mm: mm.group(1) + body + "    .end array-data", src, count=1)
++
++    open(path, "w", encoding="utf-8").write(src)
++    print("    %s i0 -> %d speeds (%s .. %s)" % (EXO, count, SPEEDS[0], SPEEDS[-1]))
++
++
++def main():
++    root = sys.argv[1].rstrip("/")
++    patch_player(root)
++    patch_activity(root)
++    patch_speeds(root)
++
++
++if __name__ == "__main__":
++    main()

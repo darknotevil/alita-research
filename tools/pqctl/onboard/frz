@@ -1,0 +1,6 @@
+#!/system/bin/sh
+# Freeze probe: MtkTvAVMode.setFreeze(pass,flag). Verdict: nav_frz_freeze returns -2 on app/MMP sources.
+# Usage: frz <pass> [1|0]
+CLASSPATH=/system/framework/mitvmiddlewareimpl.jar:/system/framework/mitvmiddleware.jar:/system/framework/MitvAPIImpl.jar:/data/local/tmp/frz.dex \
+LD_LIBRARY_PATH=/vendor/lib:/system/lib \
+app_process /data/local/tmp sr.Frz "$@"

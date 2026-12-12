@@ -1,0 +1,6 @@
+#!/system/bin/sh
+# Factory full-screen capture (MtkTvFApiDisplay.captureScreenToUsb). NEEDS `su 0 setenforce 0` for the file write, re-enable after!
+# Usage: usbcap <path> [mode]   mode: 0=OSD(garbage) 1=VIDEO 2=VIDEO_AND_OSD. Writes BMP (raw RGBA 1920x1080 + 54B header).
+CLASSPATH=/system/framework/mitvmiddlewareimpl.jar:/system/framework/mitvmiddleware.jar:/system/framework/MitvAPIImpl.jar:/data/local/tmp/usbcap.dex \
+LD_LIBRARY_PATH=/vendor/lib:/system/lib \
+app_process /data/local/tmp sr.UsbCap "$@"

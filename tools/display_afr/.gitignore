@@ -1,0 +1,8 @@
+/build/
+/out/
+/inputs/
+/tmp/
+__pycache__/
+/baseline*
+/boot.*.sh
+/evidence/

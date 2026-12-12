@@ -1,0 +1,7 @@
+#!/system/bin/sh
+# MtkTvConfig CLI wrapper. Usage: sr        (read super-resolution value)
+#                                sr 1 | sr 0 (set on/off)
+# Runs as whatever uid invokes it; needs adb root OR uid=system (MtkTvConfig has no perm check).
+CLASSPATH=/system/framework/mitvmiddlewareimpl.jar:/system/framework/mitvmiddleware.jar:/system/framework/MitvAPIImpl.jar:/data/local/tmp/sr.dex \
+LD_LIBRARY_PATH=/vendor/lib:/system/lib \
+app_process /data/local/tmp sr.Main "$@"

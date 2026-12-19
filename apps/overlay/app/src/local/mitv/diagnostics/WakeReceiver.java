@@ -19,7 +19,7 @@ public class WakeReceiver extends BroadcastReceiver {
         if(!"start".equals(command) && !"config".equals(command))return;
         SharedPreferences.Editor edit=prefs.edit();
         if(intent.hasExtra("compact"))edit.putBoolean("compact",intent.getBooleanExtra("compact",false));
-        if(intent.hasExtra("record"))edit.putBoolean("record",intent.getBooleanExtra("record",false));
+        if(intent.hasExtra("hidden"))edit.putBoolean("hidden",intent.getBooleanExtra("hidden",false));
         if(intent.hasExtra("size"))edit.putInt("size",Math.max(11,Math.min(24,intent.getIntExtra("size",14))));
         if(intent.hasExtra("opacity"))edit.putFloat("opacity",Math.max(.35f,Math.min(.85f,intent.getFloatExtra("opacity",.8f))));
         if(intent.hasExtra("corner")){

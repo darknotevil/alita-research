@@ -172,3 +172,6 @@
 [submodule "Player"]
 	path = source/Player
 	url = https://github.com/moneytoo/Player.git
+[submodule "source/framelab"]
+	path = source/framelab
+	url = https://github.com/Alp-creator/framelab.git

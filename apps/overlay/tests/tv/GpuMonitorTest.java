@@ -12,6 +12,23 @@ public final class GpuMonitorTest {
             .put("interval_ns",1000000000L).put("gpu_active_cy_per_s",10000000);
     }
     public static void main(String[] args)throws Exception {
+        yes(GpuMonitor.pllMHz("552\n")==552);
+        yes(GpuMonitor.pllMHz("3060")==3060);
+        for(String bad:new String[]{"","bad","-12","0","553","3072","552 MHz"})
+            yes(GpuMonitor.pllMHz(bad)==null);
+        GpuMonitor.JobTimes pm=new GpuMonitor.JobTimes();
+        yes(pm.sample("1000000000 4294967295 3")==null);
+        yes(pm.sample("2024000000 999999 3000003\n")==25.0);
+        yes(pm.sample("3048000000 999999 7000003")==0.0);
+        yes(pm.sample("4072000000 4999999 7000003")==100.0);
+        yes(pm.sample("5096000000 42 17")==null);
+        yes(pm.sample("5096000001 43 18")==null);
+        yes(pm.sample("15096000001 44 19")==null);
+        for(String bad:new String[]{null,"","1 2 a","0 1 1","1 -1 4","2 1 4294967296","2 3"})
+            yes(pm.sample(bad)==null);
+        yes(pm.sample("78684638822068 1909075568 475907214")==null);
+        double busy=pm.sample("78685678407651 1910330038 478713382");
+        yes(busy>30 && busy<31);
         JSONObject o=sample();yes(GpuMonitor.usableSample(o.toString())!=null);
         yes(GpuMonitor.percent(o)==null);
         o.put("gpu_active_pct",25).put("denominator_validated",false).put("denominator","operator_clock");

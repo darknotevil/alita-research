@@ -4,6 +4,7 @@
 
 | Направление | Подмодули |
 |---|---|
+| Нейросетевое масштабирование | framelab — модели sr8 и sr16, реализация NNAPI и эталон CPU |
 | Оверлей | libGPUCounters нужен для сборки. android-fps-overlay — исходный проект. DebugOverlay-Android, FPS-Meter-Android, FrameX-Android и PerfOverlay — примеры |
 | Приложения | Player, JustPlayer, LeanKeyboardF, jed_tv |
 | Обработка байткода | vdexExtractor, compact_dex_converter |

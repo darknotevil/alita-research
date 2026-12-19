@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alita · Атлас параметров</title>
+<style>
+*{box-sizing:border-box}body{max-width:68rem;margin:auto;padding:4vw;font:1rem/1.55 system-ui,sans-serif;background:#f5f6f2;color:#182e30}
+header{border-top:5px solid #096b61;padding-top:1rem}small,output{font-weight:600;color:#096b61}h1{font-size:clamp(2rem,5vw,3.8rem);line-height:1.1;letter-spacing:-.04em;margin:.4em 0}
+p{max-width:68ch}form{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin:2rem 0 1rem}
+label{display:grid;gap:.25rem;font-size:.9rem;font-weight:600}label:first-child{flex:1 1 16rem;min-width:0}
+input,select,button{min-width:0;height:3rem;padding:0 .8em;border:1px solid #829894;border-radius:.4rem;font:1rem system-ui;background:white;color:inherit}
+button{background:#096b61;color:white;cursor:pointer}article{display:grid;grid-template-columns:1fr 1.5fr;gap:1rem;padding:1.1rem 0;border-top:1px solid #bbc9c6}
+h2{font-size:1.06rem;margin:0}code{overflow-wrap:anywhere;color:#315b5e}main{margin-top:1rem}article p{margin:0}
+@media(max-width:620px){article{display:block}article p{margin-top:.5rem}}
+</style>
+<header><small>XIAOMI MI TV ES PRO 86   /   ALITA   /   7403</small>
+<h1>Атлас параметров</h1>
+<p>Выборочный справочник по настройкам и диагностике. Диапазоны относятся к меню. Поиск учитывает все слова в любом порядке. Страница работает локально и ничего не меняет на телевизоре.</p></header>
+<form>
+<label>Параметр или симптом<input type="search" placeholder="Например, оттенок или MEMC" id="query"></label>
+<label>Раздел<select id="group"><option value="">Все разделы</option></select></label>
+<button type="reset">Сбросить</button>
+</form>
+<output aria-live="polite"></output>
+<main></main>
+<script>
+const entries = [
+['Свет','Подсветка','g_disp__disp_back_light','Мощность подсветки, 1–100. С автоматикой ползунок задаёт базовый уровень.'],
+['Свет','Автояркость','g_video__light_sensor_switch','Датчик ALS меняет целевой уровень по освещённости. В Dolby Vision действует отдельное правило.'],
+['Свет','Локальное затемнение','g_misc__dimming','Четыре положения от выключенного до высокого. Геометрия расчётной сетки не определяет число физических зон.'],
+['Свет','Яркость','g_video__brightness','0–100. Регулировка видеосигнала. Для изменения света всей панели используйте подсветку.'],
+['Свет','Контраст','g_video__contrast','0–100. Проверяйте различимость светлых градаций.'],
+['Свет','Динамическая контрастность','g_video__vid_luma','DLC корректирует яркостную характеристику в зависимости от изображения.'],
+['Свет','Локальный контраст','g_video__vid_local_contrast','Обработка деталей видео. Управление зонами подсветки вынесено отдельно.'],
+['Свет','Гамма','g_disp__disp_gamma','Тональная характеристика. При автояркости выбор также зависит от освещённости.'],
+['Цвет','Насыщенность','g_video__vid_sat','0–100. Меняет интенсивность цветов.'],
+['Цвет','Оттенок','g_video__vid_hue','Hue 0–100. Внутреннее значение равно положению ползунка минус 50.'],
+['Цвет','Цветовая температура','g_video__clr_temp','Холодная, стандартная, тёплая или пользовательская.'],
+['Цвет','Баланс белого','g_video__clr_gain_{r,g,b}','Коэффициенты RGB. Нейтральная точка усиления 1024. Для калибровки нужен измеритель.'],
+['Цвет','Цветовой охват','g_video__color_space','Доступные профили зависят от формата. В Dolby Vision выбор скрыт.'],
+['Видео','Резкость','g_video__vid_shp','Sharpness относится к обработке видео. Увеличение интерфейса OSD идёт отдельным путём.'],
+['Видео','Интерполяция движения','g_video__vid_mjc_effect','MEMC / MJC. Раздельное управление judder и blur на этой прошивке не подтверждено.'],
+['Видео','Игровой режим','pq_game_mode','Поле TvDiag основного видеоокна. 1 означает включённую обработку Game Mode, null — отсутствие свежей оценки.'],
+['Видео','Вход HDMI','tv_input_hdmi_edid_version','Выбор уровня EDID общий. В старшем профиле объявлен VRR 48–120 Гц.'],
+['Диагностика','Частота интерфейса','ui_vsync_hz','Синхронизация Android. Частоту выхода видео измеряют отдельно по XC.'],
+['Диагностика','Частота GPU','pll_mhz','Целевая частота PLL в МГц. Сохраняется при остановке тактирования. Требует диагностического модуля.'],
+['Диагностика','Частота CPU','cpu_freq_khz','Массив частот в кГц. По одному отсчёту нельзя оценить длительность нагрузки.'],
+['Диагностика','Moonlight · готовый кадр','moon_ready_us','От получения выходного буфера до метки рендера, мкс. Требуется патч Debug.'],
+['Диагностика','Moonlight · полный интервал','moon_total_us','От подачи в MediaCodec до метки рендера, мкс. Сеть и время свечения панели не входят.'],
+['Диагностика','Moonlight · длинные задержки','moon_p95_us','95-й процентиль полного интервала в мкс. Учитываются только кадры с совпавшими метками PTS.']
+];
+const form=document.querySelector('form'),query=document.querySelector('#query'),group=document.querySelector('#group');
+for(const name of new Set(entries.map(row=>row[0])))group.add(new Option(name,name));
+function element(tag,text){const item=document.createElement(tag);item.textContent=text;return item}
+function render(){
+ const terms=query.value.toLowerCase().trim().split(/\s+/);
+ const rows=entries.filter(row=>(!group.value||row[0]===group.value)&&terms.every(t=>row.join(' ').toLowerCase().includes(t)));
+ document.querySelector('output').textContent=rows.length?rows.length+' из '+entries.length:'Совпадений нет. Попробуйте другое слово или раздел.';
+ document.querySelector('main').replaceChildren(...rows.map(([section,title,id,details])=>{
+ const article=document.createElement('article'),label=document.createElement('div');
+ label.append(element('small',section),element('h2',title),element('code',id));
+ article.append(label,element('p',details));return article;
+ }));
+}
+form.oninput=render;form.onsubmit=e=>e.preventDefault();form.onreset=()=>setTimeout(render,0);render();
+</script>
+</html>

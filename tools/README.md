@@ -2,6 +2,10 @@
 
 | Каталог | Назначение и ограничения |
 |---|---|
+| [tvdiag.py](tvdiag.py) | Чтение журнала работающего [Overlay](../apps/overlay/README.md) версии 0.1.6 и новее. Из корня выполните `python3 tools/tvdiag.py snapshot`. Доступны также dump и watch. Устройство задаёт ANDROID_SERIAL |
+| [avbparse.py](avbparse.py) | Сводка метаданных локального образа. Пример — `python3 tools/avbparse.py vbmeta.img`. Подлинность подписи не проверяется |
+| [clock_probe](clock_probe/README.md) | Частоты CPU и диагностический модуль PLL для GPU на 7403 |
+| [framelab](framelab/README.md) | Тест масштабирования через NNAPI 1.1 для ARMv7 и Android 9 |
 | [pqctl](pqctl/README.md) | Управление MtkTvConfig, factory API и захват кадра. Для сборки нужны JDK, d8 и android.jar API 28. Для push задайте ANDROID_SERIAL |
 | [display_afr](display_afr/) | Политика SWFRC, обработка boot hook и анализ cadence. Проверка на компьютере — `python3 -m unittest discover tools/display_afr` из корня. Для тестов с локальными измерениями задайте CADENCE_FIXTURES |
 | [display_modes](display_modes/) и [display_modes_sf](display_modes_sf/) | Сборка и проверка изменений HWC и SurfaceFlinger. Укажите собственную библиотеку через `--input`. Нужны ARM GNU binutils, pyelftools, capstone, unicorn |

@@ -8,6 +8,41 @@ import java.util.concurrent.TimeUnit;
 /** Background bounded batches; never blocks the collector's sampling thread.
  * Child also uses PDEATHSIG to release the reader if the collector is killed. */
 final class GpuMonitor implements AutoCloseable {
+    // M7642 ctrl1 holds an unsigned eight-bit ratio. Zero is unavailable.
+    static Integer pllMHz(String raw) {
+        try {
+            int mhz = Integer.parseInt(raw.trim());
+            return mhz > 0 && mhz <= 255 * 12 && mhz % 12 == 0 ? mhz : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Monotonic ns and cumulative unsigned 32-bit Mali job times in 256 ns ticks. */
+    static final class JobTimes {
+        private long time, busy, idle;
+        Double sample(String line) {
+            if(line==null){time=0;return null;}
+            String[] parts=line.trim().split("\\s+");
+            if(parts.length!=3){time=0;return null;}
+            long t,b,i;
+            try {
+                t=Long.parseLong(parts[0]);
+                b=Long.parseLong(parts[1]);
+                i=Long.parseLong(parts[2]);
+            } catch(NumberFormatException e){time=0;return null;}
+            if(t<=0||b<0||b>0xffffffffL||i<0||i>0xffffffffL){time=0;return null;}
+            long dt=t-time, db=(b-busy)&0xffffffffL, di=(i-idle)&0xffffffffL;
+            boolean first=time==0;
+            time=t;busy=b;idle=i;
+            // Reject discontinuities and counters which do not cover the sample window.
+            long ticks=db+di;
+            if(first||dt<100000000L||dt>5000000000L||ticks==0||
+               Math.abs(ticks*256L-dt)>dt/20)return null;
+            return 100.0*db/ticks;
+        }
+    }
+
     private volatile boolean closed;
     private volatile java.lang.Process child;
     private volatile JSONObject latest;

@@ -2,6 +2,10 @@
 
 Проекты для Xiaomi Mi TV ES Pro 86 (alita, M7642/MT5888, Android 9). Сборка и требования описаны отдельно для каждого проекта. [Результаты экспериментов](RESULTS.md).
 
+**[Технический справочник](docs/README.md)** · [Атлас параметров](docs/atlas.html) · [Ограничения](docs/limitations.md)
+
+English overview — Xiaomi Mi TV ES Pro 86 (alita) tools and hardware research. The [guides in Russian](docs/README.md) cover picture controls, frame pacing, decoding, gaming and firmware compatibility. Measurements apply to firmware 7403 unless specified. Download the [offline parameter finder](docs/atlas.html) and open it locally.
+
 | Проект | Назначение | С чего начать |
 |---|---|---|
 | [AerialViews](https://github.com/darknotevil/AerialViews) | Заставка MIUI TV, фотографии через видеоплоскость MStar | Подмодуль `apps/aerial`, JDK 21, `./gradlew :app:assembleBetaDebug` |
@@ -9,6 +13,7 @@
 | [Mi Voice](apps/mi_voice/README.md) | Голосовой ввод с дальних микрофонов и локальное распознавание Vosk | APK и нативный демон собираются отдельно. Нужны заголовки Android 9 и библиотеки устройства |
 | [Overlay](apps/overlay/README.md) | Диагностика дисплея, CPU, GPU и памяти | SDK, NDK, CMake и подмодуль libGPUCounters |
 | [ADB autostart](apps/adb_autostart/README.md) | Запуск собственного сценария загрузки через Projectivy | `bash build.sh`, изучите ограничения root и права на сценарий |
+| [Moonlight](patches/moonlight/README.md) | Вывод задержек MediaCodec в Overlay | Патч для отладочной сборки и [результаты](docs/moonlight.md) |
 | [VK Видео](patches/vk_video_atv/README.md) | Исправление H.264 для Alita и отдельные патчи интерфейса | Свой APK 2.115, по умолчанию только SPS/VUI |
 | [Инструменты](tools/README.md) | AFR, режимы Android, управление картинкой, AV1, каталог OTA | Выберите задачу по таблице инструментов |
 

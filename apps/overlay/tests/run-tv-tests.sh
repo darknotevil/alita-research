@@ -14,22 +14,30 @@ if [[ -z "${ORG_JSON_JAR+x}" ]]; then
  ORG_JSON_JAR=$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.json/json" -type f -name 'json-*.jar' 2>/dev/null | sort | tail -n1 || true)
 fi
 javac --release 8 -classpath "$AJAR" -d build/host-tests \
+ backend/src/alita/overlay/GameModeMonitor.java tests/tv/GameModeMonitorTest.java \
  app/src/local/mitv/diagnostics/LoopbackAdb.java tests/tv/LoopbackAdbTest.java \
  app/src/local/mitv/diagnostics/Reading.java tests/tv/MemcStateTest.java \
+ app/src/local/mitv/diagnostics/LogLine.java tests/tv/LogLineTest.java \
  app/src/local/mitv/diagnostics/Telemetry.java tests/tv/CpuCoreRowTest.java \
+ app/src/local/mitv/diagnostics/MoonLatency.java tests/tv/MoonLatencyTest.java \
  backend/src/alita/overlay/CollectorMath.java backend/src/alita/overlay/DmsTextProbe.java backend/tests/CollectorMathTest.java \
  tests/tv/CpuCoreTest.java \
  backend/src/alita/overlay/GpuCounters.java backend/src/alita/overlay/GpuMonitor.java tests/tv/GpuMonitorTest.java
 java -cp build/host-tests local.mitv.diagnostics.LoopbackAdbTest
 java -cp build/host-tests CollectorMathTest
+java -cp build/host-tests alita.overlay.GameModeMonitorTest
 java -cp build/host-tests local.mitv.diagnostics.MemcStateTest
 java -cp build/host-tests CpuCoreTest
 if [[ -n "${ORG_JSON_JAR:-}" && -f "$ORG_JSON_JAR" ]]; then
  java -cp "build/host-tests:$ORG_JSON_JAR:$AJAR" local.mitv.diagnostics.CpuCoreRowTest
+ java -cp "build/host-tests:$ORG_JSON_JAR:$AJAR" local.mitv.diagnostics.MoonLatencyTest
  java -cp "build/host-tests:$ORG_JSON_JAR:$AJAR" alita.overlay.GpuMonitorTest
+ java -cp "build/host-tests:$ORG_JSON_JAR:$AJAR" local.mitv.diagnostics.LogLineTest
 else
- echo "No real org.json jar; CpuCoreRowTest runs its pure checks only"
+ echo "No real org.json jar; CpuCoreRowTest and LogLineTest run their pure checks only"
  java -cp "build/host-tests:$AJAR" local.mitv.diagnostics.CpuCoreRowTest
+ java -cp "build/host-tests:$AJAR" local.mitv.diagnostics.MoonLatencyTest
+ java -cp "build/host-tests:$AJAR" local.mitv.diagnostics.LogLineTest
 fi
 sh -n backend/collector.sh
 bash -n build.sh

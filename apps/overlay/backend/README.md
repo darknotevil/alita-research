@@ -15,6 +15,8 @@ Collector control is line-oriented stdin: `PING` every two seconds, `STOP` for g
 
 Stdout is NDJSON with `type=sample`, schema1 and sequence/monotonic timestamps. Every metric contains `valid`, `value`, `sampled_elapsed_ms`, `source`, and optional `error`. Null is unavailable, never guessed60Hz.
 
+Since app 0.1.6 the HUD does not persist this stream. It projects every sample to logcat as one bounded line (tag `TvDiag`, `app/src/local/mitv/diagnostics/LogLine.java`): same keys, values only, `null` plus `why` for unavailable fields, `t_` for a field's own sample instant. The verbose envelope above reaches the app only; run the collector directly and read its stdout when the full record or `collector_costs` is needed.
+
 Metrics:
 
 - CPU load uses counter deltas from `/proc/stat`; guest is not double-counted, idle and iowait are idle. First sample/reset yields unavailable.
@@ -52,4 +54,6 @@ Live performance correction: an empty DMS read consumed approximately300ms of ma
 Background stdin is saved to fd3 before spawning app_process. Redirecting `<&0` on a POSIX asynchronous child alone inherits `/dev/null` and caused the first live child to exit cleanly before samples; the saved-fd3 regression is tested.
 
 
-GPU telemetry: `gpu_freq_mhz` reads the driver's552MHz parameter; `gpu_driver_load_raw` retains the raw parameter solely as diagnostic data. `gpu_load_pct` is explicitly invalid because the verified stock module lacks its utilization-update path. Never display raw0 as measured idle. No DVFS/clock writes are performed. The UI places CPU, GPU and RAM on separate consecutive lines; temperature is the maximum vendor value, not a range.
+GPU telemetry keeps the Mali driver parameter in `gpu_freq_mhz` (DRV). An optional external diagnostic supplies `gpu_pll_mhz` from `/sys/module/alita_gpu_probe/parameters/pll_mhz` (PLL). This is the configured target and can stay nonzero when gated. The collector never loads a module. Missing, invalid or expired PLL readings fall back to DRV. Full view shows both on disagreement. Neither clock is a denominator for GPU load. The raw utilization parameter can stay at zero without tracking activity. The optional `/sys/module/alita_metrics/parameters/pm_ticks` provides monotonic nanoseconds, busy ticks and idle ticks. Each tick is 256 ns. The collector reports `gpu_load_pct` as 100 × Δbusy / (Δbusy + Δidle), using unsigned 32-bit deltas and rejecting intervals outside 0.1–5 s or totals differing by more than 5% from monotonic elapsed time. With PM selected, cycle-rate fields are unavailable. Without PM the vinstr path requires a validated hardware cycle denominator to report a percentage.
+
+Full view also shows `cpu0_governor` and `cpu0_max_khz` from cpufreq policy0. Boost can exceed this policy ceiling. These fields and both GPU clock sources are in every collector sample and in the app's logcat line.

@@ -12,7 +12,9 @@ for tool in aapt2 d8 zipalign apksigner; do [[ -x "$OVERLAY_BT/$tool" ]] || { ec
 cd "$OVERLAY_ROOT"
 mkdir -p build/backend-classes build/backend-dex build/app-classes build/app-dex build/package/assets
 ./build-gpu.sh --no-test
-# Only disposable build outputs; signing key is retained between builds.
+# Only disposable build outputs; the signing key is retained between builds.
+# OVERLAY_KEYSTORE may point to a keystore outside the tree (signature continuity).
+OVERLAY_KEYSTORE=${OVERLAY_KEYSTORE:-}
 find build/backend-classes build/backend-dex build/app-classes build/app-dex build/package -type f -delete
 mapfile -t backend_sources < <(find backend -name '*.java' -type f | sort)
 [[ ${#backend_sources[@]} -gt 0 ]] || { echo 'No collector sources' >&2; exit 1; }
@@ -20,6 +22,7 @@ javac --release 8 -classpath "$OVERLAY_AJAR" -d build/backend-classes "${backend
 jar cf build/collector-classes.jar -C build/backend-classes .
 "$OVERLAY_BT/d8" --min-api 28 --lib "$OVERLAY_AJAR" --output build/backend-dex build/collector-classes.jar
 cp build/backend-dex/classes.dex build/package/assets/collector.dex
+cp build/gpu/game_mode_probe build/package/assets/game_mode_probe
 cp build/gpu/gpu_counters_probe build/package/assets/gpu_counters_probe
 cp ../../source/libGPUCounters/LICENSE.md build/package/assets/libGPUCounters-LICENSE.txt
 # Optional fixed launch assets authored by the collector implementation.
@@ -39,10 +42,12 @@ jar cf build/app-classes.jar -C build/app-classes .
 cp build/base.apk build/unsigned.apk
 (cd build/app-dex && zip -q -j ../unsigned.apk classes.dex)
 "$OVERLAY_BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
-if [[ ! -f build/tv-overlay.jks ]]; then
+if [[ ! -f "$OVERLAY_KEYSTORE" ]]; then
+ if [[ -n "${OVERLAY_KEYSTORE:-}" ]]; then echo "Missing keystore: $OVERLAY_KEYSTORE (refusing to create one at a given path)" >&2; exit 1; fi
  echo 'No keystore in clean checkout: generating a fresh local debug key (signature differs from previous builds)'
  keytool -genkeypair -keystore build/tv-overlay.jks -storepass android -keypass android -alias tv-overlay -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Local MiTV Diagnostics' >/dev/null
+ OVERLAY_KEYSTORE=build/tv-overlay.jks
 fi
-"$OVERLAY_BT/apksigner" sign --ks build/tv-overlay.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias tv-overlay --out build/tv-diagnostics-overlay.apk build/aligned.apk
+"$OVERLAY_BT/apksigner" sign --ks "$OVERLAY_KEYSTORE" --ks-pass pass:android --key-pass pass:android --ks-key-alias tv-overlay --out build/tv-diagnostics-overlay.apk build/aligned.apk
 "$OVERLAY_BT/apksigner" verify --verbose build/tv-diagnostics-overlay.apk
 sha256sum build/tv-diagnostics-overlay.apk

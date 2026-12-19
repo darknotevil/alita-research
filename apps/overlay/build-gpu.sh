@@ -109,6 +109,8 @@ cmake -B "$OUT_DIR/arm32" -S "$GPU_ROOT" "${BUILD_COMMON[@]}" \
   -DANDROID_ABI=armeabi-v7a \
   -DANDROID_PLATFORM=android-28 >/dev/null
 make -C "$OUT_DIR/arm32" -j"$(nproc)" >/dev/null
+"$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi28-clang" \
+  -Wall -Wextra -Werror -Os "$OVERLAY_ROOT/backend/game_mode.c" -ldl -o "$OUT_DIR/game_mode_probe"
 STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 [[ -x "$STRIP" ]] && "$STRIP" "$OUT_DIR/arm32/gpu_counters_probe"
 cp "$OUT_DIR/arm32/gpu_counters_probe" "$OUT_DIR/gpu_counters_probe"

@@ -121,7 +121,7 @@ if [ -x /system/bin/app_process32 ]; then APP=/system/bin/app_process32; else AP
 # Save stdin BEFORE an asynchronous list: POSIX shells replace fd0 with /dev/null
 # before applying its redirections, so <&0 on the child alone still receives EOF.
 exec 3<&0
-"$APP" /data/local/tmp alita.overlay.Collector "${DEX%/*}/gpu_counters_probe" <&3 3<&- &
+"$APP" /data/local/tmp alita.overlay.Collector "${DEX%/*}/gpu_counters_probe" "${DEX%/*}/game_mode_probe" <&3 3<&- &
 child=$!
 exec 3<&-
 wait "$child"

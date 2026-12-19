@@ -17,7 +17,10 @@ public final class Collector {
     private static final String XC="/sys/kernel/debug/xc/xc_performance";
     private static long[] previousCpu;
     private static Map<Integer,long[]> previousCores;
+    private static GameModeMonitor gameMonitor;
     private static GpuMonitor gpuMonitor;
+    private static String gpuProbe;
+    private static final GpuMonitor.JobTimes jobTimes=new GpuMonitor.JobTimes();
     private static final DmsTextProbe dmsProbe=new DmsTextProbe();
     private static long cadenceAttempt=-1;
     private static long cadenceBridgeRate=-1;
@@ -211,7 +214,25 @@ public final class Collector {
         }
         costs.mark("cpu");
         JSONArray freq=new JSONArray();for(int i=0;i<4;i++){try{freq.put(Long.parseLong(read("/sys/devices/system/cpu/cpufreq/policy"+i+"/scaling_cur_freq").trim()));}catch(Throwable ignored){freq.put(JSONObject.NULL);}}put(sample,"cpu_freq_khz",freq,"cpufreq policy0..3/scaling_cur_freq",now);
+        String policy="/sys/devices/system/cpu/cpufreq/policy0/";
+        for(String attr:new String[]{"scaling_governor","scaling_max_freq"}) {
+            String key=attr.equals("scaling_governor")?"cpu0_governor":"cpu0_max_khz";
+            try {
+                String value=read(policy+attr).trim();
+                put(sample,key,attr.equals("scaling_governor")?value:Long.valueOf(value),policy+attr,now);
+            } catch(IOException | NumberFormatException | SecurityException e) {
+                sample.put(key,field(null,policy+attr,now,shortError(e)));
+            }
+        }
         costs.mark("frequency");
+        String pllPath="/sys/module/alita_gpu_probe/parameters/pll_mhz";
+        Integer pll=null;
+        try {
+            if (new File(pllPath).canRead()) pll=GpuMonitor.pllMHz(read(pllPath));
+        } catch (IOException | SecurityException ignored) {
+            // The optional probe can be unloaded between access and read.
+        }
+        put(sample,"gpu_pll_mhz",pll,pllPath,now);
         try {
             long clock=Long.parseLong(read("/sys/module/mali_kbase/parameters/mali_gpu_clock").trim());
             put(sample,"gpu_freq_mhz",clock>0&&clock<=3000?clock:null,"Mali driver clock parameter (MHz), not independent PLL measurement",now);
@@ -220,14 +241,24 @@ public final class Collector {
             long raw=Long.parseLong(read("/sys/module/mali_kbase/parameters/mali_gpu_utilization").trim());
             put(sample,"gpu_driver_load_raw",raw,"Mali raw utilization parameter; updater absent in verified stock module",now);
         } catch(Throwable e) {sample.put("gpu_driver_load_raw",field(null,"Mali raw utilization parameter",now,shortError(e)));}
+        String pmPath="/sys/module/alita_metrics/parameters/pm_ticks";
+        String ticks=null;
+        try {
+            if(new File(pmPath).canRead())ticks=read(pmPath);
+        } catch(IOException | SecurityException ignored) {}
+        Double jobPercent=jobTimes.sample(ticks);
+        if(ticks!=null && gpuMonitor!=null){gpuMonitor.close();gpuMonitor=null;}
+        if(ticks==null && gpuMonitor==null && gpuProbe!=null)gpuMonitor=new GpuMonitor(gpuProbe);
         JSONObject gpu=gpuMonitor==null?null:gpuMonitor.sample(now);
         long gpuAt=gpuMonitor==null?now:gpuMonitor.sampledAt();
-        String gpuError=gpuMonitor==null?"GPU monitor unavailable":gpuMonitor.error();
+        String gpuError=ticks!=null?"Mali PM selected":gpuMonitor==null?"GPU monitor unavailable":gpuMonitor.error();
         sample.put("gpu_active_cy_per_s",field(gpu==null?null:gpu.optDouble("gpu_active_cy_per_s"),"Arm libGPUCounters G52 GPU_ACTIVE / timestamped interval; cycles per second",gpuAt,gpu==null?gpuError:null));
         sample.put("gpu_active_cycles",field(gpu==null?null:gpu.optLong("gpu_active_cy"),"Arm libGPUCounters G52 GPU_ACTIVE interval counter",gpuAt,gpu==null?gpuError:null));
         sample.put("gpu_counter_interval_ns",field(gpu==null?null:gpu.optLong("interval_ns"),"Arm libGPUCounters sample timestamps",gpuAt,gpu==null?gpuError:null));
         Double gpuPercent=GpuMonitor.percent(gpu);
-        sample.put("gpu_load_pct",field(gpuPercent,"Arm libGPUCounters; measured hardware-cycle denominator required",gpuAt,gpuPercent==null?(gpu==null?gpuError:gpu.optString("blocked_reason","No validated denominator")):null));
+        if(ticks!=null) {
+            put(sample,"gpu_load_pct",jobPercent,"Mali PM job busy time / (busy + idle)",now);
+        } else sample.put("gpu_load_pct",field(gpuPercent,"Arm libGPUCounters; measured hardware-cycle denominator required",gpuAt,gpuPercent==null?(gpu==null?gpuError:gpu.optString("blocked_reason","No validated denominator")):null));
         costs.mark("gpu");
 
         try{JSONArray temps=new JSONArray();Matcher m=Pattern.compile("CPU_[0-9]+_temp:([0-9]+):").matcher(read("/proc/mstar_dvfs/temperature"));while(m.find())temps.put(Integer.parseInt(m.group(1)));put(sample,"cpu_temp_c",temps.length()>0?temps:null,"/proc/mstar_dvfs/temperature vendor readings",now);}catch(Throwable e){sample.put("cpu_temp_c",field(null,"/proc/mstar_dvfs/temperature",now,shortError(e)));}
@@ -266,6 +297,11 @@ public final class Collector {
         bridge(sample,now);costs.mark("bridge");
         cadence(sample,SystemClock.elapsedRealtime());costs.mark("cadence");
         memc(sample,now);costs.mark("memc");
+        long at=SystemClock.elapsedRealtime();
+        GameModeMonitor.Sample gm=gameMonitor==null?null:gameMonitor.sample(at);
+        String gmError=gameMonitor==null?"no GM probe":gm==null?gameMonitor.reason():null;
+        sample.put("pq_game_mode",field(gm==null?null:gm.value,"MI_DISP_HD0 Game Mode (9)",
+                gm==null?at:gm.at,gmError));
         sample.put("collector_costs",costs.finish());
         sample.put("notes","MEMC is current PQ configuration; IP/OP are rounded IRQ periods; no optical frame proof");return sample;
     }
@@ -274,9 +310,12 @@ public final class Collector {
         Thread stdin=new Thread(()->{try(BufferedReader r=new BufferedReader(new InputStreamReader(System.in))){String s;while((s=r.readLine())!=null){if(s.equals("PING"))lastPing=SystemClock.elapsedRealtime();else if(s.equals("STOP")){stop=true;return;}}}catch(IOException ignored){}stop=true;},"collector-control");stdin.setDaemon(true);stdin.start();
         Thread watchdog=new Thread(()->{while(!stop){long now=SystemClock.elapsedRealtime();if(now-lastPing>15000||now-lastProgress>12000){System.err.println("collector watchdog expired");Runtime.getRuntime().halt(3);}SystemClock.sleep(500);}},"collector-watchdog");watchdog.setDaemon(true);watchdog.start();
         int result=0;
-        try{if(args.length==1)gpuMonitor=new GpuMonitor(args[0]);memcInit();long seq=0;while(!stop){long start=SystemClock.elapsedRealtime();JSONObject sample=collect(++seq);if(stop)break;System.out.println(sample.toString());System.out.flush();lastProgress=SystemClock.elapsedRealtime();while(!stop&&SystemClock.elapsedRealtime()-start<1000)SystemClock.sleep(50);}}
+        try{
+            if(args.length>=1)gpuProbe=args[0];
+            if(args.length==2)gameMonitor=new GameModeMonitor(args[1]);
+            memcInit();long seq=0;while(!stop){long start=SystemClock.elapsedRealtime();JSONObject sample=collect(++seq);if(stop)break;System.out.println(sample.toString());System.out.flush();lastProgress=SystemClock.elapsedRealtime();while(!stop&&SystemClock.elapsedRealtime()-start<1000)SystemClock.sleep(50);}}
         catch(Throwable e){System.err.println("collector failed: "+shortError(e));result=1;}
-        finally{stop=true;if(gpuMonitor!=null)gpuMonitor.close();System.out.flush();System.err.flush();}
+        finally{stop=true;if(gameMonitor!=null)gameMonitor.close();if(gpuMonitor!=null)gpuMonitor.close();System.out.flush();System.err.flush();}
         // Vendor JNI retains non-daemon threads. The supervising shell owns cleanup.
         Runtime.getRuntime().halt(result);
     }

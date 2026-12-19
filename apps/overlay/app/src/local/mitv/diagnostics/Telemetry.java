@@ -24,6 +24,19 @@ final class Telemetry {
         double value = f.optDouble("value", Double.NaN);
         return Double.isNaN(value) || Double.isInfinite(value) ? null : value;
     }
+    String policy0(long now) {
+        JSONObject gov=field("cpu0_governor",now);
+        Double limit=number("cpu0_max_khz",now);
+        if(gov==null || limit==null || limit<=0) return "";
+        return String.format(Locale.US,"Policy 0: %s · max %.0f MHz\n",gov.optString("value"),limit/1000);
+    }
+    String gpuClock(long now, boolean compact) {
+        Double pll=number("gpu_pll_mhz",now), driver=number("gpu_freq_mhz",now);
+        String fallback=driver==null ? "N/A" : String.format(Locale.US,"%.0f MHz DRV",driver);
+        if(pll==null || pll<=0 || pll>3060 || pll%12!=0) return fallback;
+        String primary=String.format(Locale.US,"%.0f MHz PLL",pll);
+        return !compact && driver!=null && !driver.equals(pll) ? primary+" · "+fallback : primary;
+    }
     String rate(String key, double divisor, long now) {
         Double n=number(key,now);return n==null ? "N/A" : String.format(Locale.US,"%.3f",n/divisor);
     }
@@ -105,6 +118,13 @@ final class Telemetry {
         Double effect=number("memc_effect",now);
         return Reading.memcState(effect==null?null:effect.longValue());
     }
+    /** Vendor game-mode PQ flag, the existing-style numeric wrapper: exactly 1 is
+     *  ON, exactly 0 is OFF; missing, stale or any other value (1.5, -0.5, …)
+     *  stays GM N/A — no longValue() truncation of fractional readings. */
+    String gm(long now) {
+        Double g=number("pq_game_mode",now);
+        return g==null ? "N/A" : g==1 ? "ON" : g==0 ? "OFF" : "N/A";
+    }
     String swfrc(long now) {
         Double n=number("swfrc_enabled",now);
         return n==null ? "N/A" : n==0 ? "ВЫКЛ" : "ВКЛ";
@@ -178,34 +198,43 @@ final class Telemetry {
         }else data.append("N/A");
         return "SF cadence"+layer+": "+data+"\nSF — подача буферов; не повторы панели (не финальный FRC).";
     }
-    String render(boolean compact, float apiHz, long now) {
+    String render(boolean compact, float apiHz, long now) {return render(compact,apiHz,now,null);}
+    /** Moonlight latency arrives by its own broadcast, not from the collector; a
+     *  snapshot older than its TTL (input on HDMI, sender gone) drops its line. */
+    String render(boolean compact, float apiHz, long now, MoonLatency moon) {
+        if(moon!=null&&!moon.fresh(now))moon=null;
         if(now-receivedElapsed>FIELD_STALE_MS) return "TV DIAGNOSTICS · данные устарели\nAPI: "+String.format(Locale.US,"%.1f Hz",apiHz)+" · остальные: N/A";
         String ui=hwc(now);
-        String source=rate("video_source_millihz",1000,now)+" fps";
+        String meta=rate("video_source_millihz",1000,now);
         String video=rate("dms_input_millihz",1000,now)+" → "+rate("dms_output_millihz",1000,now)+" fps";
         boolean dmsAvailable=number("dms_input_millihz",now)!=null || number("dms_output_millihz",now)!=null;
+        // Fresh valid vendor bridge sample (mmdisp libvsyncbridge metadata): proves an
+        // active MStar video path only — vendor FPS metadata, not a measured FPS and
+        // not a proof of which decoder produced the frames.
+        boolean bridgeActive=number("video_source_millihz",now)!=null;
         String mem=memc(now);
         Double cpu=number("cpu_load_pct",now),total=number("ram_total_kb",now),available=number("ram_available_kb",now);
         String cpuText=cpu==null ? "N/A" : String.format(Locale.US,"%3.0f%%",cpu);
         String ram=total==null || available==null || total<=0 ? "N/A" : String.format(Locale.US,"%.2f / %.2f GiB",(total-available)/1048576,total/1048576);
         String temp=temperature(now);
         String freq=arrayRange("cpu_freq_khz",1000000,"GHz",now);
-        Double gpuLoad=number("gpu_load_pct",now),gpuFreq=number("gpu_freq_mhz",now),gpuRate=number("gpu_active_cy_per_s",now);
-        String gpu=(gpuLoad!=null?String.format(Locale.US,"%3.0f%%",gpuLoad):gpuRate!=null?String.format(Locale.US,"%.2f Mcy/s",gpuRate/1e6):"N/A")+" @ "+(gpuFreq==null?"N/A":String.format(Locale.US,"%.0f MHz",gpuFreq));
-        if(compact)return "HWC "+ui+" · Видео "+(dmsAvailable?video:source)+"\nIP "+interval("xc_ip_period_ms",now)+" · OP "+interval("xc_op_period_ms",now)+" · MEMC "+mem+"\nCPU "+cpuText+" @ "+freq+" · "+temp+" · "+voltage(now)+"\n"+cores(now)+"\nGPU "+gpu+"\nRAM "+ram+"\n"+sfCompact(now);
+        Double gpuLoad=number("gpu_load_pct",now),gpuRate=number("gpu_active_cy_per_s",now);
+        String gpu=(gpuLoad!=null?String.format(Locale.US,"%3.0f%%",gpuLoad):gpuRate!=null?String.format(Locale.US,"%.2f Mcy/s",gpuRate/1e6):"N/A")+" @ "+gpuClock(now,compact);
+        if(compact)return "HWC "+ui+" · "+(bridgeActive?"Видеотракт MStar":"Видеотракт N/A")+(dmsAvailable?" · DMS "+video:"")+"\nIP "+interval("xc_ip_period_ms",now)+" · OP "+interval("xc_op_period_ms",now)+" · MEMC "+mem+" · GM "+gm(now)+"\nCPU "+cpuText+" @ "+freq+" · "+temp+" · "+voltage(now)+"\n"+cores(now)+"\nGPU "+gpu+"\nRAM "+ram+"\n"+sfCompact(now)+(moon==null?"":"\n"+moon.compact());
         return "TV DIAGNOSTICS\n"+
             "UI VSync (HWC): "+ui+"\n"+
             String.format(Locale.US,"Android API: %.1f Hz\n",apiHz)+
-            "Видео (bridge): "+source+"\n"+
+            (bridgeActive?"Видеотракт MStar: активен\n":"Видеотракт: N/A\n")+
+            "Метаданные MStar: "+(bridgeActive?meta+" fps":"N/A")+"\n"+
             (dmsAvailable?"Видео DMS: "+video+"\n":"")+
             "Вход XC (IP): "+interval("xc_ip_period_ms",now)+"\n"+
             "Выход XC (OP): "+interval("xc_op_period_ms",now)+"\n"+
-            "MEMC "+mem+" (PQ)\n"+
-            "SWFRC: "+swfrc(now)+"\n"+
+            "MEMC "+mem+" (PQ) · GM "+gm(now)+"\n"+
+            "SWFRC: "+swfrc(now)+"\n"+policy0(now)+
             "CPU: "+cpuText+" @ "+freq+" · "+temp+" · "+voltage(now)+"\n"+
             "Ядра: "+cores(now)+"\n"+
             "GPU: "+gpu+"\n"+
             "RAM (total − available): "+ram+"\n"+
-            sfFull(now);
+            sfFull(now)+(moon==null?"":"\n"+moon.full());
     }
 }

@@ -30,6 +30,58 @@ public class CpuCoreRowTest {
         return new org.json.JSONObject().put("valid",true).put("value",value)
             .put("sampled_elapsed_ms",sampled).put("source","/proc/stat");
     }
+    static org.json.JSONObject numField(double value,long sampled) throws org.json.JSONException {
+        return new org.json.JSONObject().put("valid",true).put("value",value)
+            .put("sampled_elapsed_ms",sampled).put("source","probe");
+    }
+    /** Видеотракт presentation: fresh vendor bridge metadata names the video path
+     * (MStar) without claiming a measured FPS; unavailable/expired samples are N/A
+     * with no bare fps; DMS numbers stay under their own label. */
+    static void videoPathChecks() throws Exception {
+        // fresh bridge sample + DMS: compact names the path, keeps DMS numeric
+        org.json.JSONObject fresh=new org.json.JSONObject()
+            .put("video_source_millihz",numField(60000,1000L))
+            .put("dms_input_millihz",numField(60000,1000L))
+            .put("dms_output_millihz",numField(120000,1000L));
+        Telemetry t=new Telemetry(fresh,1000L);
+        String[] compact=t.render(true,60f,1000L).split("\n",-1);
+        yes(compact[0].equals("HWC N/A · Видеотракт MStar · DMS 60.000 → 120.000 fps"),"compact fresh bridge is MStar status, DMS stays numeric");
+        String full=t.render(false,60f,1000L);
+        yes(full.contains("Видеотракт MStar: активен\n"),"full fresh bridge says активен");
+        yes(full.contains("Метаданные MStar: 60.000 fps\n"),"vendor rate lives under the explicit metadata label");
+        yes(full.contains("Видео DMS: 60.000 → 120.000 fps\n"),"full DMS stays separately labeled");
+        yes(full.indexOf("Видеотракт MStar")<full.indexOf("Метаданные MStar"),"trunk status precedes the metadata line");
+        // absent bridge: no fps claim anywhere; DMS alone stays numeric and labeled
+        Telemetry miss=new Telemetry(new org.json.JSONObject()
+            .put("dms_input_millihz",numField(60000,1000L))
+            .put("dms_output_millihz",numField(120000,1000L)),1000L);
+        yes(miss.render(true,60f,1000L).split("\n",-1)[0].equals("HWC N/A · Видеотракт N/A · DMS 60.000 → 120.000 fps"),"compact absent bridge is N/A, DMS kept");
+        String mf=miss.render(false,60f,1000L);
+        yes(mf.contains("Видеотракт: N/A\n"),"full absent bridge is N/A");
+        yes(mf.contains("Метаданные MStar: N/A\n"),"metadata N/A carries no bare fps");
+        yes(!mf.contains("Видео (bridge)"),"old unlabeled bridge fps line is gone");
+        // expired bridge sample through the shared freshness gate; DMS genuinely fresh
+        // (8000 ms sample vs now 9000 ms) and asserted retained
+        org.json.JSONObject expired=new org.json.JSONObject()
+            .put("video_source_millihz",numField(60000,0L))
+            .put("dms_input_millihz",numField(60000,8000L))
+            .put("dms_output_millihz",numField(120000,8000L));
+        Telemetry old=new Telemetry(expired,9000L);
+        String[] oc=old.render(true,60f,9000L).split("\n",-1);
+        yes(oc[0].equals("HWC N/A · Видеотракт N/A · DMS 60.000 → 120.000 fps"),"stale bridge is N/A in compact, fresh DMS retained");
+        String of=old.render(false,60f,9000L);
+        yes(of.contains("Видеотракт: N/A\n")&&of.contains("Метаданные MStar: N/A\n"),"stale bridge is N/A in full view");
+        yes(of.contains("Видео DMS: 60.000 → 120.000 fps\n")&&!of.contains("Метаданные MStar: 60.000"),"stale metadata hides its number while DMS stays");
+        // invalid bridge field: same N/A treatment, no leak of the numeric value
+        org.json.JSONObject invalid=new org.json.JSONObject().put("video_source_millihz",
+            new org.json.JSONObject().put("valid",false).put("value",60000).put("sampled_elapsed_ms",1000L));
+        String inv=new Telemetry(invalid,1000L).render(false,60f,1000L);
+        yes(inv.contains("Видеотракт: N/A\n")&&!inv.contains("60.000"),"invalid bridge field never shows its number");
+        // fresh bridge without DMS: no DMS label in compact
+        Telemetry bare=new Telemetry(new org.json.JSONObject().put("video_source_millihz",numField(60000,1000L)),1000L);
+        yes(bare.render(true,60f,1000L).split("\n",-1)[0].equals("HWC N/A · Видеотракт MStar"),"compact without DMS omits the DMS label");
+        System.out.println("video-path presentation checks executed against a real org.json");
+    }
     static void renderChecks() throws Exception {
         // All other inputs absent -> their cells are N/A; only per-core values are set.
         org.json.JSONObject sample=new org.json.JSONObject()
@@ -43,6 +95,26 @@ public class CpuCoreRowTest {
         yes(compact[4].startsWith("GPU "),"GPU row follows per-core row");
         yes(compact[5].startsWith("RAM "),"RAM row precedes the SF cadence row");
         yes(compact[6].equals("SF N/A"),"absent sf_cadence is a compact N/A row");
+        org.json.JSONObject clocks=new org.json.JSONObject();
+        Telemetry gpuView=new Telemetry(clocks,1000L);
+        yes(gpuView.gpuClock(1000L,true).equals("N/A"),"missing both clocks");
+        clocks.put("gpu_freq_mhz",field(null,1000L).put("value",552));
+        yes(gpuView.render(true,60f,1000L).contains("552 MHz DRV"),"legacy collector");
+        clocks.put("gpu_pll_mhz",field(null,1000L).put("value",564));
+        yes(gpuView.render(false,60f,1000L).contains("564 MHz PLL · 552 MHz DRV"),"show mismatch");
+        yes(gpuView.gpuClock(1000L,true).equals("564 MHz PLL"),"compact PLL");
+        clocks.put("gpu_freq_mhz",field(null,8000L).put("value",552));
+        yes(gpuView.gpuClock(8000L,false).equals("552 MHz DRV"),"expired PLL");
+        clocks.put("gpu_pll_mhz",field(null,8000L).put("value",552));
+        yes(gpuView.gpuClock(8000L,false).equals("552 MHz PLL"),"equal fields");
+        clocks.getJSONObject("gpu_pll_mhz").put("valid",false);
+        yes(gpuView.gpuClock(8000L,true).equals("552 MHz DRV"),"unloaded probe");
+        gpuView=new Telemetry(clocks,8000L);
+        clocks.put("cpu0_governor",field(null,8000L).put("value","interactive"));
+        clocks.put("cpu0_max_khz",field(null,8000L).put("value",1300000));
+        yes(gpuView.render(false,60f,8000L).contains("Policy 0: interactive · max 1300 MHz"),"policy and cap");
+        yes(!gpuView.render(true,60f,8000L).contains("Policy 0:"),"compact row count preserved");
+        yes(gpuView.policy0(15000L).isEmpty(),"expired policy");
         // Voltage present -> mean of Det_*_avg appended to the CPU row.
         org.json.JSONArray mv=new org.json.JSONArray();for(int v:new int[]{1083,1083,1084,1082})mv.put(v);
         org.json.JSONObject withVolt=new org.json.JSONObject(sample.toString())
@@ -170,7 +242,7 @@ public class CpuCoreRowTest {
         yes(Telemetry.msList(new double[]{33.3333,50.0}).equals("33.3/50.0"),"msList one decimal slash-joined");
         yes(Telemetry.msList(new double[]{}).equals(""),"msList empty is an empty string");
         yes(Telemetry.msIntervals(null).length==0,"msIntervals null array is empty");
-        if(realOrgJson()){renderChecks();sfCadenceChecks();}
+        if(realOrgJson()){renderChecks();sfCadenceChecks();videoPathChecks();}
         else System.out.println("org.json on the runtime classpath is a compile-only stub; render-order checks skipped here");
         System.out.println(checks+" per-core presentation checks passed");
     }

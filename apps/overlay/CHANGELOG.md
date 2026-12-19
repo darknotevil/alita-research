@@ -2,6 +2,50 @@
 
 只记面向使用者的变化。实现细节看 `git log`，踩坑过程看 `docs/troubleshooting.md`。
 
+## 0.1.11-alita (2026-12-19)
+
+- В обоих видах оверлея рядом с MEMC появился индикатор GM. Он показывает состояние игрового режима PQ основного видеоокна. В логе `TvDiag` добавлено поле `pq_game_mode`.
+- Суммарная задержка Moonlight «всего» теперь на отдельной строке под «готов→рендер».
+
+## 0.1.10-alita (2026-12-19)
+
+- **Задержка Moonlight в HUD.** Приложение принимает широковещание `local.mitv.diagnostics.MOON_LATENCY` от Moonlight Debug (раз в секунду, пакет адресата — `local.mitv.diagnostics`, все extras — long): `t` — момент замера (elapsedRealtime, мс), `n` — число PTS-совпадённых кадров (>0), `dec`/`hand`/`post`/`ready`/`total` — медианы этапов программного тракта в целочисленных микросекундах (submit→dequeue, dequeue→release, release→render, dequeue→render, submit→render) и `p95` полного. Часы одни и те же, поэтому «будущее» не принимается вовсе; неполный или нечисловой extra, отрицательное/завышенное значение и образец, отставший больше чем на 3 с, отбрасываются целиком. Свежесть считается от `t` (момента замера), а не от приёма: три секунды без нового широковещания (вход HDMI) убирают строку. Данные недоверенные и только отображаются; приёмник только динамический, на время жизни службы.
+- В строке образца TvDiag появляются поля с единицами в имени — `moon_t_ms`, `moon_n`, `moon_dec_us`, `moon_hand_us`, `moon_post_us`, `moon_ready_us`, `moon_total_us`, `moon_p95_us` — пока образец свеж; источники полей сборщика в `meta` не меняются.
+- Компактный вид: строка `ML ПО  готов→рендер … · всего … мс`. Полный вид: `Moonlight (программный замер)` с теми же двумя числами плюс p95, число кадров и медианы этапов (декод/выдача/вывод).
+
+## 0.1.9-alita (2026-12-19)
+
+- The compact HUD shows `Видеотракт MStar` when the MStar video path is active. The full view keeps the vendor-reported frame rate under `Метаданные MStar`.
+
+## 0.1.8-alita (2026-12-13)
+
+Исправления по независимому обзору 0.1.6–0.1.7, видимого поведения на обычных строках не меняют:
+- Состояние журнала (последняя `sequence`, ключ строки `meta`) принадлежит одному прогону сборщика, а `stopped` пишется до освобождения слота прогона — завершающийся прогон больше не может сбросить или перехватить эти значения у только что начатого.
+- Маркер `overflow` сообщает размер полной записи, которая не влезла, а не размер уже урезанной.
+- Усечение текста (`why`, имена слоёв, источники) — по байтам UTF-8 с сохранением целых code point'ов, а не по символам: строка не выходит за бюджет из-за не-ASCII текста.
+- Тесты: деградация `meta` (`sources_dropped`), длинная причина в `stopped`, байтовое усечение.
+
+## 0.1.7-alita (2026-12-13)
+
+- **Скрытый режим (`hidden`).** Сборщик и строка logcat работают без окна на экране: `am broadcast … --es command start --ez hidden true`, обратно — `--es command config --ez hidden false` (применяется и к уже работающей службе). В меню добавлен переключатель «Окно на экране». Строка `meta` несёт `hidden`. Без окна правило вендорского киллера приложений к службе не применяется; живучесть в фоне при длительной работе не проверялась.
+
+## 0.1.6-alita (2026-12-13)
+
+- **Показатели только в logcat.** Каждый образец — одна строка JSON с тегом `TvDiag`: те же ключи, что в протоколе сборщика, но только значения. `null` — недоступно, причина в `why`, собственное время поля в `t_`, дробные округлены до 0.001. Дополнительно идут строки `meta` (источники полей — в начале и при их смене), `stopped` (конец работы сборщика) и `status` (сборщик не готов). Обёртка полей и `collector_costs` не передаются: logd режет запись на 4068 байтах, полная форма образца весит около 6 КБ, строка — 1.5–2 КБ; бюджет проверяется тестом.
+- **Удалены файлы** `latest.json`, `telemetry.ndjson`, `telemetry.previous.ndjson`, `telemetry.csv`, обе ротации, параметр `record` (кнопка меню и одноимённый extra команды `start`/`config`). Старые файлы удаляются при каждом старте службы: после остановки или перезагрузки их читали как текущие показания.
+- Тег журнала приложения: `TvDiagnostics` → `TvDiag`.
+- `build.sh`: необязательный `OVERLAY_KEYSTORE` — путь к ключу вне дерева для преемственности подписи; если путь задан, а файла нет, сборка останавливается вместо генерации нового ключа.
+
+## 0.1.5-alita (2026-12-12)
+
+- Prefer Mali PM busy and idle times for GPU utilization. While that source is available the collector skips vinstr. Without it the existing hardware counter path remains available.
+- Reject discontinuities and handle unsigned counter wraparound. The HUD needs two consecutive PM samples.
+
+## 0.1.4-alita (2026-12-12)
+
+- Label GPU clock readings by source. Prefer the optional PLL diagnostic and show the driver value alongside it in full view when they differ.
+- Show the governor and maximum frequency of CPU policy 0 in full view. Keep the compact layout unchanged.
+
 ## alita fork 0.1.3-alita（2026-12-11）
 
 - **Напряжение CPU-рельсы в HUD и CSV**: сборщик читает `/proc/mstar_dvfs/voltage` (SAR ADC, `Det_*_avg`, мВ — измеренная обратная связь DVFS-рельсы, не табличное значение) с коротким retry на транзиентный EACCES (узел делит single-reader guard с вендорским DVFS-демоном). HUD: среднее по ядрам в строке CPU (компактный и полный вид, `1.08 V`); CSV: колонки `cpu_temp_c,cpu_volt_mv`. Тесты парсера и рендера расширены. Только чтение; устройство не меняет.

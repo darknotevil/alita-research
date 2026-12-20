@@ -1,0 +1,25 @@
+diff --git a/core/Makefile b/core/Makefile
+index 427ef43..39529fa 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -741,7 +741,7 @@ VERITY_KEYID := veritykeyid=id:`openssl x509 -in $(PRODUCTS.$(INTERNAL_PRODUCT).
+ endif
+ endif
+ 
+-INTERNAL_KERNEL_CMDLINE := $(strip $(BOARD_KERNEL_CMDLINE) buildvariant=$(TARGET_BUILD_VARIANT) $(VERITY_KEYID))
++INTERNAL_KERNEL_CMDLINE := $(strip $(BOARD_KERNEL_CMDLINE) $(if $(filter buildvariant=%,$(BOARD_KERNEL_CMDLINE)),,buildvariant=$(TARGET_BUILD_VARIANT)) $(VERITY_KEYID))
+ ifdef INTERNAL_KERNEL_CMDLINE
+ INTERNAL_BOOTIMAGE_ARGS += --cmdline "$(INTERNAL_KERNEL_CMDLINE)"
+ endif
+diff --git a/core/version_defaults.mk b/core/version_defaults.mk
+index 65f435c..1df6fc5 100644
+--- a/core/version_defaults.mk
++++ b/core/version_defaults.mk
+@@ -39,7 +39,6 @@ ifdef INTERNAL_BUILD_ID_MAKEFILE
+   include $(INTERNAL_BUILD_ID_MAKEFILE)
+ endif
+ 
+-PLATFORM_VERSION := 16.1.0
+ DEFAULT_PLATFORM_VERSION := PPR1
+ MIN_PLATFORM_VERSION := PPR1
+ MAX_PLATFORM_VERSION := PPR1

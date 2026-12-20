@@ -175,3 +175,6 @@
 [submodule "source/framelab"]
 	path = source/framelab
 	url = https://github.com/Alp-creator/framelab.git
+[submodule "source/xiaomi_alita_twrp"]
+	path = source/xiaomi_alita_twrp
+	url = https://github.com/Nirvana-EVO/android_device_xiaomi_alita.git

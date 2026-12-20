@@ -9,6 +9,7 @@
 | Приложения | Player, JustPlayer, LeanKeyboardF, jed_tv |
 | Обработка байткода | vdexExtractor, compact_dex_converter |
 | Android TV и Treble | aosp_atv_android11, aosp11_*, phh_v313_* |
+| TWRP для телевизоров | [xiaomi_alita_twrp](https://github.com/Nirvana-EVO/android_device_xiaomi_alita/tree/c361cb62f93b9afca1009e96a6ad5fe1a33631f1) — база для [адаптации 6589](../patches/twrp/README.md), tcl_m7642_twrp — дерево TCL для сравнения |
 | Ядра и SDK | mitv_*, jocky_*, mt9221, mt9653, amazon_*, firetv_*, tcl_*, oneplus_*, mstar_sdk_mirror, utopia_src, kernel_mstar_4_9_attempt |
 | Сравнение платформ | oceanus_tv_middleware, oppo_tv_m7642_root, mt76_reference, tflite_neuron_delegate |
 

@@ -14,6 +14,7 @@ English overview — Xiaomi Mi TV ES Pro 86 (alita) tools and hardware research.
 | [Overlay](apps/overlay/README.md) | Диагностика дисплея, CPU, GPU и памяти | SDK, NDK, CMake и подмодуль libGPUCounters |
 | [ADB autostart](apps/adb_autostart/README.md) | Запуск собственного сценария загрузки через Projectivy | `bash build.sh`, изучите ограничения root и права на сценарий |
 | [Moonlight](patches/moonlight/README.md) | Вывод задержек MediaCodec в Overlay | Патч для отладочной сборки и [результаты](docs/moonlight.md) |
+| [TWRP](patches/twrp/README.md) | Recovery для alita 6589 на базе дерева Nirvana-EVO для 6129 | Исходники, патчи и офлайн-проверка образа |
 | [VK Видео](patches/vk_video_atv/README.md) | Исправление H.264 для Alita и отдельные патчи интерфейса | Свой APK 2.115, по умолчанию только SPS/VUI |
 | [Инструменты](tools/README.md) | AFR, режимы Android, управление картинкой, AV1, каталог OTA | Выберите задачу по таблице инструментов |
 

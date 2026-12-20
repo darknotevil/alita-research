@@ -1,0 +1,160 @@
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 60439b1..e09fcc6 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -72,22 +72,9 @@ BOARD_INCLUDE_RECOVERY_DTBO := true
+ TARGET_USERIMAGES_USE_EXT4 := true
+ TARGET_USERIMAGES_USE_F2FS := true
+ 
+-# Verified Boot
+-BOARD_AVB_ENABLE := true
+-BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 3
+-BOARD_AVB_RECOVERY_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
+-BOARD_AVB_RECOVERY_ALGORITHM := SHA256_RSA4096
+-BOARD_AVB_RECOVERY_ROLLBACK_INDEX := 1
+-BOARD_AVB_RECOVERY_ROLLBACK_INDEX_LOCATION := 1
+-
+-# Hack: prevent anti rollback
+-PLATFORM_SECURITY_PATCH := 2099-12-31
+-VENDOR_SECURITY_PATCH := 2099-12-31
+-PLATFORM_VERSION := 16.1.0
+-
+-# TWRP Configuration
+-TW_THEME := portrait_hdpi
+-TW_EXTRA_LANGUAGES := true
+-TW_SCREEN_BLANK_ON_BOOT := true
+-TW_INPUT_BLACKLIST := "hbtp_vm"
+-TW_USE_TOOLBOX := true
++BOARD_MKBOOTIMG_ARGS += --second_offset 0x00f08000
++TW_THEME := landscape_hdpi
++TW_NO_SCREEN_BLANK := true
++TW_NO_SCREEN_TIMEOUT := true
++TW_EXCLUDE_MTP := true
++TW_NO_REBOOT_BOOTLOADER := true
+diff --git a/omni_alita.mk b/omni_alita.mk
+index 5be0778..c6f014b 100644
+--- a/omni_alita.mk
++++ b/omni_alita.mk
+@@ -6,7 +6,7 @@
+ #
+ 
+ # Inherit from those products. Most specific first.
+-$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
++$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
+ 
+ # Inherit some common Omni stuff.
+ $(call inherit-product, vendor/omni/config/common.mk)
+@@ -22,7 +22,3 @@ PRODUCT_MANUFACTURER := xiaomi
+ 
+ PRODUCT_GMS_CLIENTID_BASE := android-m7642-tv
+ 
+-PRODUCT_BUILD_PROP_OVERRIDES += \
+-    PRIVATE_BUILD_DESC="alita-user 9 PPR2.180905.006.A1 6129 release-keys"
+-
+-BUILD_FINGERPRINT := xiaomi/alita/alita:9/PPR2.180905.006.A1/6129:user/release-keys
+diff --git a/recovery.fstab b/recovery.fstab
+index c6c33a1..715eace 100644
+--- a/recovery.fstab
++++ b/recovery.fstab
+@@ -1,36 +1,4 @@
+-/sdcard                   vfat         /dev/block/mmcblk1p1                                       flags=display=sdcard
+ /usb                      vfat         /dev/block/sda1                                            flags=display=usb
+-/                         ext4         /dev/block/platform/mstar_mci.0/by-name/system             flags=display=
+-/data                     ext4         /dev/block/platform/mstar_mci.0/by-name/userdata           flags=display=data
++/system ext4 /dev/block/platform/mstar_mci.0/by-name/system flags=display=System;backup=1
+ /cache                    ext4         /dev/block/platform/mstar_mci.0/by-name/cache              flags=display=cache
+-/vendor                   ext4         /dev/block/platform/mstar_mci.0/by-name/vendor             flags=display=vendor
+-/factory                  ext4         /dev/block/platform/mstar_mci.0/by-name/factory_a          flags=display=factory
+-/vendor/tvservice         ext4         /dev/block/platform/mstar_mci.0/by-name/tvservice          flags=display=tvservice
+-/vendor/tvconfig          ext4         /dev/block/platform/mstar_mci.0/by-name/tvconfig           flags=display=tvconfig
+-/vendor/tvcertificate     ext4         /dev/block/platform/mstar_mci.0/by-name/tvcertificate      flags=display=tvcertificate
+-/vendor/linux_rootfs      squashfs     /dev/block/platform/mstar_mci.0/by-name/linux_rootfs_a     flags=display=linux_rootfs
+-/vendor/3rd               squashfs     /dev/block/platform/mstar_mci.0/by-name/3rd_a              flags=display=3rd
+-/data/vendor/3rd_rw       ext4         /dev/block/platform/mstar_mci.0/by-name/3rd_rw             flags=display=3rd_rw
+-/boot1                    emmc         /dev/block/mmcblk0boot0                                    flags=display=boot1
+-/boot2                    emmc         /dev/block/mmcblk0boot1                                    flags=display=boot2
+-/MBOOT                    emmc         /dev/block/platform/mstar_mci.0/by-name/MBOOT              flags=display=MBOOT
+-/MPOOL                    emmc         /dev/block/platform/mstar_mci.0/by-name/MPOOL              flags=display=MPOOL
+-/misc                     emmc         /dev/block/platform/mstar_mci.0/by-name/misc               flags=display=misc
+-/vbmeta                   emmc         /dev/block/platform/mstar_mci.0/by-name/vbmeta             flags=display=vbmeta
+-/recovery                 emmc         /dev/block/platform/mstar_mci.0/by-name/recovery           flags=display=recovery
+-/boot                     emmc         /dev/block/platform/mstar_mci.0/by-name/boot               flags=display=boot
+-/tee                      emmc         /dev/block/platform/mstar_mci.0/by-name/tee                flags=display=tee
+-/RTPM                     emmc         /dev/block/platform/mstar_mci.0/by-name/RTPM               flags=display=RTPM
+-/dtb                      emmc         /dev/block/platform/mstar_mci.0/by-name/dtb                flags=display=dtb
+-/dtbo                     emmc         /dev/block/platform/mstar_mci.0/by-name/dtbo               flags=display=dtbo
+-/optee                    emmc         /dev/block/platform/mstar_mci.0/by-name/optee              flags=display=optee
+-/armfw                    emmc         /dev/block/platform/mstar_mci.0/by-name/armfw              flags=display=armfw
+-/frc                      emmc         /dev/block/platform/mstar_mci.0/by-name/frc                flags=display=frc
+-/cha                      emmc         /dev/block/platform/mstar_mci.0/by-name/cha                flags=display=cha
+-/chb                      emmc         /dev/block/platform/mstar_mci.0/by-name/chb                flags=display=chb
+-/eeprom_a                 emmc         /dev/block/platform/mstar_mci.0/by-name/eeprom_a           flags=display=eeprom_a
+-auto                      auto         /devices/platform/mstar_fcie*                              flags=display=auto
+-auto                      auto         /devices/platform/mstar_sdio*                              flags=display=auto
+-auto                      auto         /devices/Mstar-ehci*                                       flags=display=auto
+-auto                      auto         /devices/Mstar-xhci*                                       flags=display=auto
+-/udisk                    auto         /dev/block/sd*                                             flags=display=udisk
++/vendor ext4 /dev/block/platform/mstar_mci.0/by-name/vendor flags=display=vendor;backup=1
+diff --git a/recovery/root/init.recovery.m7642.rc b/recovery/root/init.recovery.m7642.rc
+index 43aca62..d37e56c 100644
+--- a/recovery/root/init.recovery.m7642.rc
++++ b/recovery/root/init.recovery.m7642.rc
+@@ -1,55 +1,9 @@
+ on init
+-    mkdir /data/property
+-    # sdcard/usb mount points
+-    mkdir /mnt
+-    mkdir /mnt/sdcard
+     mkdir /mnt/usb
+-    mkdir /mnt/usb/sda1
+-    mkdir /mnt/usb/mmcblka1
+-    mkdir /storage
++    write /sys/module/mdrv_ir/parameters/input_event_en 1
++    write /sys/module/mdrv_ir/parameters/input_dev_event_enable 1
+ 
+ on fs
+-    mkdir /vendor/tvconfig
+-    symlink /vendor/tvconfig/config /config
+-    mount ext4 /dev/block/platform/mstar_mci.0/by-name/tvconfig /vendor/tvconfig wait noatime block_validity nodiscard data=ordered journal_checksum
+-
+-    # restore security contexts here to label those device nodes created by utopia
+     restorecon /dev/gflip
+     restorecon /dev/msmailbox
+     restorecon /dev/system
+-
+-    # mt7668 driver
+-    insmod /vendor/firmware/firmware_class.ko
+-    #insmod /vendor/lib/modules/cfg80211.ko
+-    #insmod /vendor/lib/modules/wlan.ko
+-    insmod /vendor/firmware/btmtk_usb.ko
+-    insmod /vendor/firmware/rtk_btusb.ko
+-
+-    # insert tuxera fs driver
+-    #insmod /modules/tntfs.ko
+-    #insmod /modules/texfat.ko
+-    #insmod /modules/tfat.ko
+-
+-on property:sys.recovery.bootanimation=1
+-    setprop persist.sys.ota.update 0
+-    write /data/recoverybootanimation 1
+-
+-on property:sys.recovery.shutdown=1
+-    mount ext4 /dev/block/platform/mstar_mci.0/by-name/tvconfig /vendor/tvconfig wait noatime block_validity nodiscard data=ordered journal_checksum
+-
+-# Set watchdog timer to 30 seconds and pet it every 10 seconds to get a 20 second margin
+-#service watchdogd /sbin/watchdogd 10 20
+-#    class core
+-# enable ir input for reboot recovery case
+-    write /sys/module/mdrv_ir/parameters/input_event_en 1
+-    write /sys/module/mdrv_ir/parameters/input_dev_event_enable 1
+-
+-service console /sbin/busybox sh
+-    console
+-    user root
+-    group log
+-    seclabel u:r:shell:s0
+-
+-# Load persist properties and override properties (if enabled) from /data.
+-on property:vendor.recovery.dataready=1
+-    load_persist_props
+\ No newline at end of file

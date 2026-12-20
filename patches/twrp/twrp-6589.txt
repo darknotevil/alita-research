@@ -1,0 +1,28 @@
+sbin/recovery
+init.recovery.m7642.rc
+  Class:                             ELF32
+  Machine:                           ARM
+boot magic: ANDROID!
+kernel_size: 19185084
+kernel load address: 0x20280000
+ramdisk size: 12396757
+ramdisk load address: 0x21280000
+second bootloader size: 0
+second bootloader load address: 0x21180000
+kernel tags load address: 0x20280100
+page size: 2048
+os version: 9.0.0
+os patch level: 2019-04
+boot image header version: 1
+product name: 
+command line args: buildvariant=user
+additional command line args: 
+recovery dtbo size: 704
+recovery dtbo offset: 0x0000000001e1f800
+boot header size: 1648
+31588352 bytes
+d1d040b27798f808d4ab9becbccf2e2b50bc79bbe78f04b7ba4db0884ce5ee97  twrp/out/target/product/alita/recovery.img
+f8eee4e2879aaeb1513af6e54ca7c872bdf6042cb00690cd6b316d6401dd6e27  check/recovery
+eb7e3aa4f9fb4a203b0d4261b9cf3bb394bedd8b3e88739654b9e18a9d02a02b  check/kernel
+9845914fa413dd701c342d1c083b15914af3ed6b4747c492ea31eaed227a861d  check/recovery_dtbo
+65369e1bd4d94de16bd80d85ae147ecb433737df99426e07a31c297297e09f55  check/ramdisk

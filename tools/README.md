@@ -14,6 +14,6 @@
 | [av1lab](av1lab/) | Создание тестовых роликов, разбор AV1, сравнение CRC. Для crccheck нужен внешний codectest.dex на устройстве |
 | [smarttube_av1guard](smarttube_av1guard/README.md) | Отдельный прототип для APK 32.70. `python3 tools/smarttube_av1guard/tests/run.py` запускает тесты Java |
 | [native_av1guard](native_av1guard/) | Эксперимент для конкретной версии OMX. Требует исходный ELF, Zig, keystone-engine, pyelftools и capstone. [Анализатор ARM](av1_driver_research/arm_inspect.py) |
-| [ota_updater](ota_updater/) | Поиск пакетов на CDN, метаданные, чтение отдельных записей ZIP, проверка платы. Доступные аргументы перечислены в `python3 sweep.py --help` |
+| [ota_updater](ota_updater/README.md) | Файлы и инструкция для штатного USB-обновления alita. Поиск пакетов на CDN, метаданные, чтение отдельных записей ZIP, проверка платы. Доступные аргументы перечислены в `python3 sweep.py --help` |
 
 **Операции с ТВ.** Сценарии deploy, activate и push могут изменить состояние устройства. Перед применением проверяйте модель, хеши, резервную копию и возможность восстановления. Для AFR требуются актуальный boot.sh, проверка штатной таблицы XC и свежие измерения DEFAULT/force0, MEMC 0/0. Локальный стенд сбора baseline не входит в поставку. Сценарий prepare проверяет входные данные. Параметр ANDROID_SERIAL выбирает цель для deploy.py в display_afr. Не запускайте Python с `-O`, он отключает проверки assert.
